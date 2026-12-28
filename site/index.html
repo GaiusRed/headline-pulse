@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Headline Pulse</title>
+<link rel="stylesheet" href="./style.css">
+<script async crossorigin="anonymous" referrerpolicy="no-referrer"
+  src="https://cdn.jsdelivr.net/npm/animejs@5.1.0/dist/bundles/anime.umd.min.js"
+  integrity="sha384-iPkoX31NHApkZUo1M77l5rNrymIkzvnQjSznutsIvMYvMGwEC/ZpycN6St1yfny5"></script>
+<body>
+  <nav aria-label="Display">
+    <label>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12h4l3-7 4 15 4-12 2 4h5"/></svg>
+      <select id="view" aria-label="View"></select>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+    </label>
+    <button id="pause" aria-label="Pause" title="Pause">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+    </button>
+    <button id="settings" aria-label="Settings" title="Settings" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5m5 0h8M3 16h9m5 0h4"/><circle cx="10.5" cy="8" r="2.5"/><circle cx="14.5" cy="16" r="2.5"/></svg>
+    </button>
+  </nav>
+  <main></main>
+  <div role="status"><button id="status" aria-haspopup="dialog"></button></div>
+  <dialog aria-labelledby="title">
+    <header>
+      <h1 id="title">Settings</h1>
+      <button id="close">Done</button>
+    </header>
+    <p id="warning" role="alert"></p>
+    <label class="interval">Refresh interval
+      <select id="interval">
+        <option value="5000">5 seconds</option>
+        <option value="15000">15 seconds</option>
+        <option value="30000">30 seconds</option>
+        <option value="60000">60 seconds</option>
+      </select>
+    </label>
+    <form id="add">
+      <label for="url">Feed URL</label>
+      <div>
+        <input id="url" inputmode="url" placeholder="https://…" required spellcheck="false" aria-describedby="preview">
+        <button>Add feed</button>
+      </div>
+      <p id="preview" aria-live="polite"></p>
+    </form>
+    <label for="proxy">Proxy URL template</label> (optional)
+    <div>
+      <input id="proxy" placeholder="https://proxy.example/{url}" spellcheck="false" aria-describedby="privacy">
+      <button id="save-proxy">Save proxy</button>
+    </div>
+    <small id="privacy">Use only public feeds and a proxy that needs no secrets and returns raw XML.
+      Its operator can see the full feed URL and change the content. Enable it separately for each failed feed.
+      Save a blank template to clear it.</small>
+    <p id="proxy-error" role="alert"></p>
+    <h2>Sources <span id="count" aria-live="polite"></span></h2>
+    <ul id="sources"></ul>
+    <template id="source">
+      <li>
+        <div><small></small><span></span><small class="error"></small></div>
+        <button></button>
+        <button class="mode" hidden></button>
+      </li>
+    </template>
+  </dialog>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

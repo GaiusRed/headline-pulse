@@ -1,0 +1,119 @@
+const hackerNews = {
+  category: 'Technology',
+  label: 'Hacker News · Front page (API)',
+  url: 'https://news.ycombinator.com/',
+  api: 'https://hn.algolia.com/api/v1/search?tags=front_page',
+};
+
+export const defaults = [
+  { category: 'World', label: 'The Straits Times World', url: 'https://www.straitstimes.com/news/world/rss.xml' },
+  { category: 'Nation', label: 'The New York Times U.S.', url: 'https://rss.nytimes.com/services/xml/rss/nyt/US.xml' },
+  { category: 'Business', label: 'CNA Business', url: 'https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6936' },
+  hackerNews,
+  { category: 'Entertainment', label: 'Pitchfork News', url: 'https://pitchfork.com/feed/feed-news/rss' },
+  { category: 'Sports', label: 'ESPN', url: 'https://www.espn.com/espn/rss/news' },
+  { category: 'Science', label: 'WIRED Science', url: 'https://www.wired.com/feed/category/science/latest/rss' },
+  { category: 'Health', label: 'The New York Times Health', url: 'https://rss.nytimes.com/services/xml/rss/nyt/Health.xml' },
+];
+
+export function sourceFor(input) {
+  const value = input.trim();
+  if (value.toLowerCase() === 'news.ycombinator.com') return hackerNews;
+  const url = URL.parse(value);
+  if (url?.protocol !== 'https:' || url.username || url.password) {
+    throw new Error('Enter an HTTPS feed URL without credentials.');
+  }
+  if (url.hostname === 'news.ycombinator.com') return hackerNews;
+  url.hash = '';
+  return defaults.find(source => source.url === url.href) ?? { url: url.href, label: url.hostname };
+}
+
+function story(title, url, date) {
+  if (typeof title !== 'string' || !title.trim() || !url) return null;
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
+  if (url.hostname === 'news.ycombinator.com' && url.pathname === '/item') return null;
+  const time = Date.parse(date);
+  return { title: title.trim(), url: url.href, publishedAt: Number.isFinite(time) ? time : null };
+}
+
+function children(parent, name) {
+  return Array.from(parent.children).filter(node => node.localName === name);
+}
+
+function field(parent, name) {
+  return children(parent, name)[0]?.textContent.trim();
+}
+
+function destination(link, base) {
+  const value = link.getAttribute('href') ?? link.textContent.trim();
+  return value ? URL.parse(value, base) : null;
+}
+
+export function parseFeed(source, text) {
+  if (source.api) {
+    const { hits } = JSON.parse(text);
+    const stories = hits.map(hit => story(hit?.title, URL.parse(hit?.url), hit?.created_at));
+    return { title: source.label, stories: stories.filter(Boolean) };
+  }
+
+  const root = new DOMParser().parseFromString(text, 'application/xml').documentElement;
+  const atom = root.localName === 'feed';
+  const channel = atom ? root : root.localName === 'rss' && children(root, 'channel')[0];
+  if (!channel || root.querySelector('parsererror')) throw new Error('Invalid feed XML.');
+
+  const feedLinks = new Set([source.url]);
+  for (const link of children(channel, 'link')) {
+    const url = destination(link, source.url);
+    if (url) feedLinks.add(url.href.split('#')[0]);
+  }
+
+  const stories = [];
+  for (const entry of children(channel, atom ? 'entry' : 'item')) {
+    const links = children(entry, 'link');
+    const excluded = new Set(feedLinks);
+    for (const link of links) {
+      if (link.getAttribute('rel') !== 'self') continue;
+      const url = destination(link, source.url);
+      if (url) excluded.add(url.href.split('#')[0]);
+    }
+    const canonical = links.filter(link => link.getAttribute('rel') === 'canonical');
+    const alternate = links.filter(link => {
+      const rel = link.getAttribute('rel');
+      const type = link.getAttribute('type')?.split(';')[0];
+      return (!rel || rel === 'alternate') && (!type || type === 'text/html' || type === 'application/xhtml+xml');
+    });
+    const date = atom ? field(entry, 'published') || field(entry, 'updated') : field(entry, 'pubDate');
+    for (const link of [...canonical, ...alternate]) {
+      const url = destination(link, source.url);
+      if (!url || excluded.has(url.href.split('#')[0])) continue;
+      const article = story(field(entry, 'title'), url, date);
+      if (article) {
+        stories.push(article);
+        break;
+      }
+    }
+  }
+  const ttl = Number(field(channel, 'ttl')) * 60000;
+  return { title: field(channel, 'title') || source.label, stories, ttl: Number.isFinite(ttl) ? ttl : 0 };
+}
+
+export async function readFeed(source, signal, template) {
+  const url = source.api ?? template?.replace('{url}', encodeURIComponent(source.url)) ?? source.url;
+  const response = await fetch(url, {
+    signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-cache',
+  });
+  const headers = response.headers;
+  const retry = headers.get('retry-after');
+  const retryAt = /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry) || 0;
+  const maxAge = headers.get('cache-control')?.match(/\bmax-age\s*=\s*"?(\d+)/i);
+  const expires = maxAge ? Date.now() + Number(maxAge[1]) * 1000 : Date.parse(headers.get('expires')) || 0;
+  const nextAt = Math.max(retryAt, expires);
+  try {
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const feed = parseFeed(source, await response.text());
+    return { ...feed, nextAt: Math.max(nextAt, Date.now() + (feed.ttl ?? 0)) };
+  } catch (error) {
+    error.nextAt = nextAt;
+    throw error;
+  }
+}

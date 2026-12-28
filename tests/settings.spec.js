@@ -1,0 +1,166 @@
+import { test, expect } from './fixtures.js';
+
+const algolia = 'https://hn.algolia.com/api/v1/search?tags=front_page';
+const us = 'https://rss.nytimes.com/services/xml/rss/nyt/US.xml';
+const sports = 'https://www.espn.com/espn/rss/news';
+const health = 'https://rss.nytimes.com/services/xml/rss/nyt/Health.xml';
+const rappler = 'https://www.rappler.com/philippines/feed/';
+const gaming = 'https://igamingbusiness.com/region/asia/philippines/feed/';
+
+function rss(title, link, feed = '') {
+  return { body: `<rss><channel><title>${feed}</title><item><title>${title}</title><link>${link}</link></item></channel></rss>` };
+}
+
+async function start(page) {
+  const requests = [];
+  const feeds = new Map([
+    [algolia, { json: { hits: [{ title: 'Tech', url: 'https://example.org/tech' }] } }],
+    [us, rss('Nation', 'https://example.org/us')],
+    [health, rss('Health', 'https://example.org/health')],
+    [sports, rss('Sports', 'https://example.org/sports')],
+    [rappler, rss('Manila', 'https://www.rappler.com/manila', 'Rappler Philippines')],
+    [gaming, rss('Casino', 'https://igamingbusiness.com/casino', 'iGaming Business Philippines')],
+  ]);
+  await page.clock.install();
+  await page.route(/^https:\/\/(?!cdn\.jsdelivr\.net\/)/, route => {
+    const url = route.request().url();
+    requests.push(url);
+    return route.fulfill(feeds.get(url) ?? { body: '<rss><channel/></rss>' });
+  });
+  await page.goto('/', { waitUntil: 'networkidle' });
+  return requests;
+}
+
+async function settings(page, count) {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByText(`${count} active`)).toBeVisible();
+}
+
+async function add(page, url) {
+  await page.getByLabel('Feed URL').fill(url);
+  await page.getByRole('button', { name: 'Add feed' }).click();
+}
+
+async function openArticle(page, name, url) {
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('link', { name }).click();
+  const article = await popup;
+  await expect(article).toHaveURL(url);
+  await article.close();
+}
+
+test('remove and add Hacker News', async ({ page, context }) => {
+  await context.route(/^https:/, route => route.fulfill({ body: 'Article' }));
+  const requests = await start(page);
+  await settings(page, 8);
+  await page.getByRole('button', { name: /Remove Hacker News/ }).click();
+  await expect(page.getByText('7 active')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('Tech');
+  requests.length = 0;
+  await page.clock.fastForward(5000);
+  await page.reload({ waitUntil: 'networkidle' });
+  expect(requests).not.toContain(algolia);
+  await settings(page, 7);
+  await page.getByLabel('Feed URL').fill('news.ycombinator.com');
+  await expect(page.locator('form')).toContainText('Hacker News · Front page (API)');
+  await page.getByRole('button', { name: 'Add feed' }).click();
+  await expect(page.getByText('8 active')).toBeVisible();
+  await add(page, 'https://news.ycombinator.com/rss');
+  await expect(page.getByText(/already active/i)).toBeVisible();
+  await expect(page.getByText('Technology', { exact: true })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await openArticle(page, 'Tech', 'https://example.org/tech');
+  requests.length = 0;
+  await page.clock.fastForward(5000);
+  await expect.poll(() => requests.length).toBe(8);
+  expect(requests.filter(url => url === algolia)).toHaveLength(1);
+  requests.length = 0;
+  await page.reload({ waitUntil: 'networkidle' });
+  expect(requests).toContain(algolia);
+  await settings(page, 8);
+  await add(page, 'https://news.ycombinator.com.example/feed');
+  await add(page, 'https://example.org/?q=news.ycombinator.com');
+  await expect.poll(() => requests.length).toBe(10);
+  expect(requests).toContain('https://news.ycombinator.com.example/feed');
+  expect(requests).toContain('https://example.org/?q=news.ycombinator.com');
+  expect(requests.filter(url => url === algolia)).toHaveLength(1);
+});
+
+test('replace Nation and Sports directly and keep Health', async ({ page, context }) => {
+  await context.route(/^https:/, route => route.fulfill({ body: 'Article' }));
+  const requests = await start(page);
+  const retained = requests.filter(url => url !== us && url !== sports);
+  await settings(page, 8);
+  await page.getByRole('button', { name: /Remove The New York Times U.S./ }).click();
+  await page.getByRole('button', { name: 'Remove ESPN' }).click();
+  await expect(page.getByText('6 active')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Remove The New York Times Health/ })).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(/Nation|Sports/);
+  requests.length = 0;
+  await add(page, rappler);
+  await expect(page.getByText('7 active')).toBeVisible();
+  await expect(page.getByText('Rappler Philippines')).toBeVisible();
+  await add(page, gaming);
+  await expect(page.getByText('8 active')).toBeVisible();
+  await expect(page.getByText('iGaming Business Philippines')).toBeVisible();
+  expect(requests).toEqual([rappler, gaming]);
+  await page.keyboard.press('Escape');
+  await openArticle(page, 'Manila', 'https://www.rappler.com/manila');
+  await openArticle(page, 'Casino', 'https://igamingbusiness.com/casino');
+  requests.length = 0;
+  await page.reload({ waitUntil: 'networkidle' });
+  expect(requests.sort()).toEqual([...retained, rappler, gaming].sort());
+  await settings(page, 8);
+});
+
+test('restore a removed source during a read and preserve shared articles', async ({ page }) => {
+  await start(page);
+  let pending;
+  await page.route(us, route => { pending = route; });
+  await page.route(health, route => route.fulfill(rss('Shared', 'https://example.org/us')));
+  await page.clock.fastForward(5000);
+  await expect.poll(() => Boolean(pending)).toBe(true);
+  await page.route(us, route => route.fulfill(rss('Restored', 'https://example.org/restored')));
+  await settings(page, 8);
+  await page.getByRole('button', { name: /Remove The New York Times U.S./ }).click();
+  await expect(page.locator('main')).toContainText('Shared');
+  await page.getByRole('button', { name: /Restore The New York Times U.S./ }).click();
+  await expect(page.locator('main')).toContainText('Restored');
+  await pending.fulfill(rss('Late', 'https://example.org/late'));
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('main')).not.toContainText('Late');
+});
+
+test('preserve empty selection and refresh interval across reload', async ({ page }) => {
+  const requests = await start(page);
+  await settings(page, 8);
+  await page.getByLabel('Refresh interval').selectOption({ label: '30 seconds' });
+  const remove = page.getByRole('button', { name: /^Remove/ });
+  for (let i = 0; i < 8; i++) await remove.first().click();
+  requests.length = 0;
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByRole('status')).toContainText(/no sources/i);
+  await settings(page, 0);
+  await expect(page.getByLabel('Refresh interval').locator(':checked')).toHaveText('30 seconds');
+  await add(page, 'http://example.org/feed');
+  await expect(page.locator('form')).toContainText('HTTPS');
+  expect(requests).toHaveLength(0);
+  await add(page, rappler);
+  await expect(page.getByText('Rappler Philippines')).toBeVisible();
+  await page.clock.fastForward(15000);
+  expect(requests).toEqual([rappler]);
+  await page.clock.fastForward(15000);
+  await expect.poll(() => requests.length).toBe(2);
+});
+
+test('corrupt preferences and denied writes leave settings usable', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('headline-pulse', '{broken');
+    Storage.prototype.setItem = () => { throw new Error('Denied'); };
+  });
+  await start(page);
+  await settings(page, 8);
+  await page.getByRole('button', { name: 'Remove ESPN' }).click();
+  await expect(page.getByText('7 active')).toBeVisible();
+  await expect(page.getByRole('dialog')).toContainText(/this tab/i);
+});
