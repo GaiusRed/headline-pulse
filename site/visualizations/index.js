@@ -1,13 +1,64 @@
-export const views = [
-  { id: 'pulse', label: 'Pulse', load: () => import('./pulse.js') },
-  { id: 'tapestry', label: 'Tapestry', load: () => import('./tapestry.js') },
-  { id: 'exchange', label: 'Exchange', load: () => import('./exchange.js') },
-  { id: 'river', label: 'River', load: () => import('./river.js') },
-  { id: 'constellation', label: 'Constellation', load: () => import('./constellation.js') },
-  { id: 'broadsheet', label: 'Broadsheet', load: () => import('./broadsheet.js') },
-];
+export const views = ['Pulse', 'Tapestry', 'Exchange', 'River', 'Constellation', 'Broadsheet'].map(label => {
+  const id = label.toLowerCase();
+  let retry = 0;
+  async function load() {
+    try {
+      return await import('./' + id + '.js' + (retry ? '?retry=' + retry : ''));
+    } catch (error) {
+      // Browsers cache rejected module imports by URL.
+      retry++;
+      throw error;
+    }
+  }
+  return { id, label, load };
+});
 
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+let motionSupported = !!Element.prototype.animate;
+
+export function transition(main, next) {
+  if (!motionSupported || reduced.matches || !window.anime?.animate) {
+    main.replaceWith(next);
+    return;
+  }
+  const layer = document.createElement('div');
+  layer.className = 'departing ' + main.className;
+  layer.inert = true;
+  layer.ariaHidden = 'true';
+  layer.style.top = main.getBoundingClientRect().top + 'px';
+  const before = new Map();
+  for (const link of main.querySelectorAll('a')) {
+    before.set(link.href, link.firstChild.getBoundingClientRect());
+    link.removeAttribute('href');
+  }
+  layer.append(...main.children);
+  main.replaceWith(next, layer);
+  const timing = { duration: 450, easing: 'ease-in-out' };
+  const motions = [];
+  function destroy() {
+    layer.remove();
+    for (const motion of motions) motion.cancel();
+  }
+  try {
+    for (const link of next.querySelectorAll('a')) {
+      const prior = before.get(link.href);
+      if (!prior) continue;
+      const rect = link.firstChild.getBoundingClientRect();
+      const x = prior.left - rect.left;
+      const y = prior.top - rect.top;
+      if (Math.hypot(x, y) > 180 || !(x || y)) continue;
+      motions.push(link.animate({ transform: [`translate(${x}px, ${y}px)`, 'none'] }, timing));
+    }
+    motions.push(window.anime.animate(layer, { opacity: [1, 0], duration: timing.duration, ease: 'inOutQuad' }));
+    const fade = next.animate({ opacity: [0, 1] }, timing);
+    motions.push(fade);
+    return { finished: fade.finished, destroy };
+  } catch {
+    motionSupported = false;
+    destroy();
+  }
+}
 
 export function article(story, link = document.createElement('a')) {
   if (!link.hasAttribute('href')) {
@@ -38,7 +89,7 @@ export function sections(container, id, layout) {
   let paused = false;
   let pending;
   let hovered;
-  const animations = () => container.getAnimations({ subtree: true });
+  const animations = () => container.getAnimations?.({ subtree: true }) ?? [];
 
   function update(groups) {
     for (const [url, state] of states) {
@@ -71,7 +122,7 @@ export function sections(container, id, layout) {
       const stories = group.stories.filter(story => !reserved.has(story.url));
       section.firstChild.textContent = group.heading;
       const changed = stories.length !== previous.length || stories.some((s, i) => s.url !== previous[i].url);
-      const animate = !paused && !reduced.matches && previous.length > 0;
+      const animate = !paused && !reduced.matches && previous.length > 0 && motionSupported;
       if (changed) {
         state.cleanup?.();
         state.cleanup = null;

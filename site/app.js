@@ -1,6 +1,6 @@
 import { defaults, readFeed, sourceFor } from './feeds.js';
 import { rankFeeds } from './ranking.js';
-import { views, sections } from './visualizations/index.js';
+import { views, sections, transition } from './visualizations/index.js';
 
 const dialog = document.querySelector('dialog');
 const warning = document.querySelector('#warning');
@@ -10,7 +10,7 @@ const preview = document.querySelector('#preview');
 const proxyInput = document.querySelector('#proxy');
 const proxyError = document.querySelector('#proxy-error');
 const list = document.querySelector('#sources');
-const main = document.querySelector('main');
+let main = document.querySelector('main');
 const status = document.querySelector('#status');
 const picker = document.querySelector('#view');
 const pause = document.querySelector('#pause');
@@ -118,6 +118,7 @@ function showSources() {
       if (source) {
         source.request?.abort();
         source.request = null;
+        settle();
         sources.splice(sources.indexOf(source), 1);
         showSources();
         saveSettings();
@@ -200,32 +201,63 @@ function render() {
   instance.update(displayed);
 }
 
-async function loadView() {
-  const ticket = ++selection;
+let active;
+let handoff;
+let viewError = '';
 
-  if (!window.anime?.animate) return;
+function settle() {
+  if (!handoff) return;
+  handoff.destroy();
+  handoff = null;
+  if (!paused) update();
+}
+
+async function switchView(id, automatic = false) {
+  const ticket = ++selection;
+  settle();
+  if (id === active) return;
+  const destination = views.find(item => item.id === id);
+  const next = document.createElement('main');
+  let incoming;
   try {
-    const module = await views.find(item => item.id === view).load();
+    const module = await destination.load();
     if (ticket !== selection) return;
-    instance?.destroy();
-    instance = module.mount(main);
-    render();
-    if (paused) instance.pause();
+    incoming = module.mount(next);
+    incoming.update(displayed);
+    if (paused) incoming.pause();
   } catch {
+    incoming?.destroy();
     if (ticket !== selection) return;
-    instance?.destroy();
-    instance = null;
-    render();
+    picker.value = active ?? view;
+    viewError = destination.label + ' unavailable';
+    updateStatus();
+    return;
+  }
+
+  if (active && !paused) {
+    handoff = transition(main, next);
+  } else {
+    main.replaceWith(next);
+  }
+  instance.destroy();
+  instance = incoming;
+  main = next;
+  active = picker.value = id;
+  viewError = '';
+  updateStatus();
+  if (!automatic && view !== id) {
+    view = id;
+    saveSettings();
+  }
+  if (handoff) {
+    await handoff.finished.catch(() => {});
+    if (ticket === selection) settle();
   }
 }
 
 for (const { id, label } of views) picker.add(new Option(label, id));
 picker.value = view;
-picker.onchange = () => {
-  view = picker.value;
-  saveSettings();
-  loadView();
-};
+picker.onchange = () => switchView(picker.value);
 
 pause.onclick = () => {
   paused = !paused;
@@ -234,6 +266,7 @@ pause.onclick = () => {
   if (paused) {
     cancelAnimationFrame(frame);
     frame = null;
+    settle();
     instance?.pause();
     for (const source of sources) {
       source.request?.abort();
@@ -250,16 +283,17 @@ function update() {
   cancelAnimationFrame(frame);
   frame = null;
   updateStatus();
+  if (handoff) return;
   displayed = rankFeeds(sources, displayed, Date.now());
   render();
 }
 
 function updateStatus() {
   const errors = sources.filter(source => source.error);
-  status.textContent = !sources.length ? 'No sources selected. Add a feed.' :
+  status.textContent = viewError || (!sources.length ? 'No sources selected. Add a feed.' :
     !navigator.onLine ? 'Offline. Waiting for a connection.' :
     errors.length > 1 ? `${errors.length} feeds unavailable` :
-    errors.length ? errors[0].label + ' unavailable' : '';
+    errors.length ? errors[0].label + ' unavailable' : '');
 }
 
 async function poll(source) {
@@ -301,8 +335,7 @@ refresh();
 setInterval(() => { if (!paused) update(); }, 60000);
 let polling = setInterval(refresh, interval);
 update();
-if (window.anime) loadView();
-else document.querySelector('script[async]').addEventListener('load', loadView, { once: true });
+switchView(view);
 window.addEventListener('offline', updateStatus);
 window.addEventListener('online', updateStatus);
 document.addEventListener('visibilitychange', () => {

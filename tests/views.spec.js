@@ -166,3 +166,36 @@ test('paused Pulse clears stories when their source is removed', async ({ page }
   await expect(page.locator('.pulse a')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
 });
+
+test('slow imports cannot override a newer pick or restore a removed feed', async ({ page }) => {
+  await start(page);
+  let pending;
+  await page.route('**/river.js', route => { pending = route; });
+  await view(page).selectOption('river');
+  await expect.poll(() => !!pending).toBe(true);
+  await expect(page.locator('.pulse a')).toHaveCount(10);
+  await view(page).selectOption('tapestry');
+  await expect(page.locator('main.tapestry a')).toHaveCount(10);
+  await page.locator('#settings').click();
+  await page.getByRole('button', { name: /Remove Hacker News/ }).click();
+  await expect(page.locator('a[href]')).toHaveCount(0);
+  await pending.continue();
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('main')).toHaveClass('tapestry');
+  await expect(page.locator('a[href]')).toHaveCount(0);
+});
+
+test('pause settles a handoff and permits instant changes without reads', async ({ page }) => {
+  const { reads } = await start(page);
+  await expect(page.locator('.pulse a')).toHaveCount(10);
+  await view(page).selectOption('exchange');
+  await page.locator('main.exchange').waitFor({ state: 'attached' });
+  expect(await page.evaluate(() => document.getAnimations().length)).toBeGreaterThan(0);
+  await page.locator('#pause').click();
+  await expect(page.locator('[inert]')).toHaveCount(0);
+  await view(page).selectOption('river');
+  await expect(page.locator('main.river a')).toHaveCount(10);
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+  await page.clock.fastForward(10000);
+  expect(reads()).toBe(1);
+});

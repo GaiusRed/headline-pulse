@@ -1,0 +1,115 @@
+import { test, expect, dense } from './fixtures.js';
+
+const views = ['pulse', 'tapestry', 'exchange', 'river', 'constellation', 'broadsheet'];
+
+async function start(page) {
+  await page.clock.install();
+  const data = await dense(page);
+  await page.goto('/');
+  await expect(page.locator('.pulse a')).toHaveCount(80);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+  await page.locator('#view').focus();
+  return data;
+}
+
+for (const reduced of [false, true]) {
+  test('all directed switches preserve links and focus, reduced=' + reduced, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
+    const { reads } = await start(page);
+    const pairs = views.flatMap(from => views.filter(to => from !== to).map(to => [from, to]));
+    expect(pairs).toHaveLength(30);
+    const picker = page.locator('#view');
+    expect(await picker.locator('option').evaluateAll(options => options.map(o => o.value))).toEqual(views);
+    const urls = () => page.locator('a[href]').evaluateAll(links => links.map(a => a.href));
+    const expected = await urls();
+    expect(new Set(expected).size).toBe(80);
+    async function choose(id) {
+      await picker.selectOption(id);
+      const main = page.locator('main.' + id);
+      await main.waitFor({ state: 'attached' });
+      const durations = await main.evaluate(node => {
+        const durations = node.getAnimations().map(a => a.effect.getTiming().duration);
+        document.getAnimations().forEach(a => a.finish());
+        return durations;
+      });
+      expect(durations).toEqual(reduced ? [] : [450]);
+      await expect(page.locator('[inert]')).toHaveCount(0);
+      await expect(picker).toBeFocused();
+      expect(await urls()).toEqual(expected);
+    }
+    for (const [from, to] of pairs) {
+      if (await picker.inputValue() !== from) await choose(from);
+      await choose(to);
+    }
+    expect(reads()).toBe(8);
+  });
+}
+
+test('initial paint and reselecting the current view keep the original links', async ({ page }) => {
+  await start(page);
+  const first = await page.locator('main a').first().elementHandle();
+  await page.selectOption('#view', 'pulse');
+  await page.waitForLoadState('networkidle');
+  expect(await first.evaluate(a => a.isConnected)).toBe(true);
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+});
+
+test('a failed import retains the current view and can be retried', async ({ page }) => {
+  await start(page);
+  await page.route('**/river.js', route => route.abort(), { times: 1 });
+  await page.selectOption('#view', 'river');
+  await expect(page.locator('#status')).toContainText('River');
+  await expect(page.locator('#view')).toHaveValue('pulse');
+  await expect(page.locator('.pulse a')).toHaveCount(80);
+  await page.selectOption('#view', 'river');
+  await expect(page.locator('main.river a')).toHaveCount(80);
+  await expect(page.locator('#status')).toBeEmpty();
+});
+
+test('a burst waits until the transition settles', async ({ page }) => {
+  const { feeds, reads } = await start(page);
+  await page.selectOption('#view', 'river');
+  const first = page.locator('main.river a').first();
+  await first.waitFor({ state: 'attached' });
+  await page.evaluate(() => document.getAnimations().forEach(a => { a.pause(); a.currentTime = 0; }));
+  await page.clock.runFor(225);
+  const opacity = await page.locator('.departing').evaluate(node => Number(getComputedStyle(node).opacity));
+  expect(opacity).toBeGreaterThan(0);
+  expect(opacity).toBeLessThan(.95);
+  feeds[0][0].title = 'New';
+  await page.clock.fastForward(5000);
+  await expect.poll(reads).toBe(16);
+  await page.waitForLoadState('networkidle');
+  await page.clock.runFor(50);
+  await expect(first).not.toHaveAccessibleName('New');
+  await page.evaluate(() => document.getAnimations().forEach(a => a.finish()));
+  await expect(first).toHaveAccessibleName('New');
+});
+
+test('unsupported effects leave the destination usable', async ({ page }) => {
+  await start(page);
+  await page.evaluate(() => {
+    Element.prototype.animate = () => { throw new DOMException('Unsupported effect', 'NotSupportedError'); };
+  });
+  await page.selectOption('#view', 'river');
+  await expect(page.locator('main.river a')).toHaveCount(80);
+  expect(await page.locator('[inert]').count()).toBe(0);
+  await page.selectOption('#view', 'pulse');
+  await expect(page.locator('main.pulse a')).toHaveCount(80);
+});
+
+test('pausing during a burst preserves the visible stories through another pick', async ({ page }) => {
+  const { feeds, reads } = await start(page);
+  await page.selectOption('#view', 'river');
+  await page.locator('main.river').waitFor({ state: 'attached' });
+  await page.evaluate(() => document.getAnimations().forEach(a => a.pause()));
+  feeds[0][0].title = 'Queued';
+  await page.clock.fastForward(5000);
+  await expect.poll(reads).toBe(16);
+  await page.waitForLoadState('networkidle');
+  await page.clock.runFor(50);
+  await page.locator('#pause').click();
+  await page.selectOption('#view', 'pulse');
+  await expect(page.locator('main.pulse a')).toHaveCount(80);
+  expect(await page.locator('main a').first().getAttribute('aria-label')).not.toBe('Queued');
+});
