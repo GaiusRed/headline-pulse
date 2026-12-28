@@ -43,9 +43,9 @@ test('shared article survives a source update', async ({ page }) => {
   )));
   await page.goto('/');
   const links = page.getByRole('link');
-  await expect(links).toHaveText(['First', 'Second', 'Old', 'Shared']);
+  await expect(links.locator('.title')).toHaveText(['Shared', 'Old', 'First', 'Second']);
   await page.clock.fastForward(5000);
-  await expect(links).toHaveText(['Lead', 'First', 'Second', 'Shared']);
+  await expect(links.locator('.title')).toHaveText(['Lead', 'Shared', 'First', 'Second']);
   await expect(page.getByRole('link', { name: 'Shared' })).toHaveCount(1);
   await expect(links.first()).toHaveAttribute('target', '_blank');
 });
@@ -59,15 +59,15 @@ test('recover without losing headlines', async ({ page }) => {
     return route.fulfill({ json: { hits: [{ title, url: 'https://example.org/article' }] } });
   });
   await page.goto('/');
-  await expect(page.getByRole('link')).toHaveText('Old');
+  await expect(page.getByRole('link')).toHaveAccessibleName('Old');
   await page.clock.fastForward(5000);
   await expect(page.getByRole('status')).toContainText('Hacker News');
-  await expect(page.getByRole('link')).toHaveText('Old');
+  await expect(page.getByRole('link')).toHaveAccessibleName('Old');
   await page.clock.fastForward(5000);
   await page.waitForLoadState('networkidle');
   expect(reads).toBe(2);
   await page.clock.fastForward(5000);
-  await expect(page.getByRole('link')).toHaveText('New');
+  await expect(page.getByRole('link')).toHaveAccessibleName('New');
   await expect(page.getByRole('status')).not.toContainText('Hacker News');
 });
 
@@ -94,4 +94,29 @@ test('publisher delays take precedence and unchanged links keep focus', async ({
     await expect.poll(() => reads).toEqual({ ttl: tick < 4 ? 1 : 2, cache: 1 + Math.floor(tick / 2), retry: tick < 3 ? 1 : 2 });
     await expect(link).toBeFocused();
   }
+});
+
+test('local scores change ranking without reading a cached feed', async ({ page }) => {
+  let reads = 0;
+  await page.clock.setFixedTime(new Date('2026-12-28T12:00Z'));
+  await page.addInitScript(() => localStorage.setItem('headline-pulse', JSON.stringify({
+    sources: ['https://example.org/feed'],
+  })));
+  await page.route('https://example.org/feed', route => {
+    reads++;
+    return route.fulfill(rss(item('Older', '2026-12-28T10:00Z') + item('Newer', '2026-12-28T12:00Z'), 600));
+  });
+  await page.goto('/');
+  const lead = page.locator('.pulse a').first();
+  await expect(lead).toHaveAccessibleName('Newer');
+  await page.locator('#pause').click();
+  await page.clock.setFixedTime(new Date('2026-12-28T18:00Z'));
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await expect(lead).toHaveAccessibleName('Newer');
+  await page.clock.setFixedTime(new Date('2026-12-28T12:00Z'));
+  await page.locator('#pause').click();
+  await page.clock.setFixedTime(new Date('2026-12-28T18:00Z'));
+  await page.clock.fastForward(60000);
+  await expect(lead).toHaveAccessibleName('Older');
+  expect(reads).toBe(1);
 });

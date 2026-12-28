@@ -57,16 +57,14 @@ test('published defaults refresh', async ({ page }) => {
   const scripts = () => requests.filter(r => r.resourceType() === 'script').map(r => r.url());
   expect(scripts().some(url => url.endsWith('/spotlight.js'))).toBe(false);
 
-  // Removing the lead story's source triggers a real transition even on a quiet news day.
-  const lead = await page.locator('.pulse a').first().getAttribute('href');
-  const source = defaults.find(item => usableSources.get(item.api ?? item.url).includes(lead));
-  await page.getByRole('button', { name: 'Remove ' + source.label }).click();
-  await page.waitForFunction(() => Number(document.querySelector('#signal')?.getAttribute('y1')) > 0, null, { timeout: 3000 });
+  for (const [i, source] of defaults.entries()) {
+    const section = page.locator('.pulse section').nth(i);
+    await expect(section.locator('h2')).toHaveText(source.category);
+    const link = section.locator('a').first();
+    await expect(link.locator('.publisher')).toBeVisible();
+    expect(usableSources.get(source.api ?? source.url)).toContain(await link.getAttribute('href'));
+  }
   await page.locator('#close').click();
-  await page.locator('#view').selectOption('spotlight');
-  await page.waitForFunction(() => document.querySelector('.spotlight svg')?.style.transform.includes('scale('), null, { timeout: 18000 });
-  await page.locator('#view').selectOption('pulse');
-  await expect(page.locator('.pulse a').first()).toBeVisible();
   expect(scripts().filter(url => !url.startsWith(page.url()))).toEqual([cdn]);
   await expect.poll(() => requests.filter(r => r.resourceType() === 'fetch').length).toBeGreaterThan(8);
 });

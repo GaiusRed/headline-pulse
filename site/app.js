@@ -1,5 +1,6 @@
 import { defaults, readFeed, sourceFor } from './feeds.js';
-import { views, article } from './visualizations/index.js';
+import { rankFeeds } from './ranking.js';
+import { views, sections } from './visualizations/index.js';
 
 const dialog = document.querySelector('dialog');
 const warning = document.querySelector('#warning');
@@ -195,21 +196,18 @@ let instance;
 let selection = 0;
 
 function render() {
-  if (instance) instance.update(displayed);
-  else main.replaceChildren(...displayed.map(article));
+  instance ??= sections(main, '', () => {});
+  instance.update(displayed);
 }
 
 async function loadView() {
   const ticket = ++selection;
-  if (instance) {
-    instance.destroy();
-    instance = null;
-    render();
-  }
+
   if (!window.anime?.animate) return;
   try {
     const module = await views.find(item => item.id === view).load();
     if (ticket !== selection) return;
+    instance?.destroy();
     instance = module.mount(main);
     render();
     if (paused) instance.pause();
@@ -234,6 +232,8 @@ pause.onclick = () => {
   pause.ariaLabel = pause.title = paused ? 'Resume' : 'Pause';
   pause.querySelector('path').setAttribute('d', paused ? 'M6 4l13 8-13 8Z' : 'M8 5v14M16 5v14');
   if (paused) {
+    cancelAnimationFrame(frame);
+    frame = null;
     instance?.pause();
     for (const source of sources) {
       source.request?.abort();
@@ -241,39 +241,25 @@ pause.onclick = () => {
     }
   } else {
     instance?.resume();
+    update();
     refresh();
   }
 };
 
-const controls = document.querySelector('nav');
-let hideTimer;
-function reveal() {
-  controls.classList.remove('idle');
-  clearTimeout(hideTimer);
-  hideTimer = setTimeout(() => controls.classList.add('idle'), 3500);
-}
-window.addEventListener('pointermove', reveal);
-window.addEventListener('pointerdown', reveal);
-reveal();
-
 function update() {
+  cancelAnimationFrame(frame);
   frame = null;
+  updateStatus();
+  displayed = rankFeeds(sources, displayed, Date.now());
+  render();
+}
+
+function updateStatus() {
   const errors = sources.filter(source => source.error);
   status.textContent = !sources.length ? 'No sources selected. Add a feed.' :
     !navigator.onLine ? 'Offline. Waiting for a connection.' :
     errors.length > 1 ? `${errors.length} feeds unavailable` :
     errors.length ? errors[0].label + ' unavailable' : '';
-  const stories = sources.flatMap(source => source.stories);
-  stories.sort((a, b) => (b.publishedAt ?? -Infinity) - (a.publishedAt ?? -Infinity));
-  const unique = new Map();
-  for (const story of stories) {
-    if (!unique.has(story.url)) unique.set(story.url, story);
-  }
-  const ordered = [...unique.values()];
-  if (ordered.length === displayed.length && ordered.every((story, i) =>
-    story.url === displayed[i].url && story.title === displayed[i].title)) return;
-  displayed = ordered;
-  render();
 }
 
 async function poll(source) {
@@ -312,12 +298,13 @@ function refresh() {
 }
 
 refresh();
+setInterval(() => { if (!paused) update(); }, 60000);
 let polling = setInterval(refresh, interval);
 update();
 if (window.anime) loadView();
 else document.querySelector('script[async]').addEventListener('load', loadView, { once: true });
-window.addEventListener('offline', update);
-window.addEventListener('online', update);
+window.addEventListener('offline', updateStatus);
+window.addEventListener('online', updateStatus);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refresh();
 });
