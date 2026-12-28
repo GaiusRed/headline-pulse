@@ -146,7 +146,10 @@ status.onclick = document.querySelector('#settings').onclick = () => {
   dialog.showModal();
   syncShuffle();
 };
-dialog.onclose = () => syncShuffle();
+dialog.onclose = () => {
+  saveShuffle();
+  syncShuffle();
+};
 shuffle.oninput = () => {
   if (!/^\d+$/.test(shuffle.value) || !Number.isSafeInteger(Number(shuffle.value))) {
     shuffleError.textContent = 'Enter a whole number of seconds, 0 or more.';
@@ -156,14 +159,15 @@ shuffle.oninput = () => {
   shuffle.removeAttribute('aria-invalid');
   shuffleError.textContent = '';
 };
-shuffle.onchange = () => {
+shuffle.onchange = saveShuffle;
+function saveShuffle() {
   if (shuffleError.textContent) return;
   const seconds = Number(shuffle.value);
   if (shuffleSeconds === seconds) return;
   shuffleSeconds = seconds;
   syncShuffle(true);
   saveSettings();
-};
+}
 document.querySelector('#close').onclick = () => dialog.close();
 document.querySelector('#save-proxy').onclick = () => {
   const value = proxyInput.value.trim();

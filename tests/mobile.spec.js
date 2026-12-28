@@ -22,11 +22,42 @@ test('Settings scrolls independently and returns to the same story', async ({ pa
   const link = await midway(page);
   await expect(page.locator('#settings')).toBeInViewport();
   await page.locator('#settings').tap();
+  const interval = page.getByLabel('Refresh interval');
+  await interval.selectOption({ label: '30 seconds' });
   await page.locator('#url').focus();
   await page.locator('#sources li').last().scrollIntoViewIfNeeded();
   expect(await page.locator('dialog').evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true);
+  const shuffle = page.locator('#shuffle');
+  await shuffle.tap();
+  await shuffle.fill('10');
   await page.locator('#close').tap();
   await expect.poll(async () => Math.abs((await link.boundingBox()).y - 55)).toBeLessThan(2);
+  await page.reload();
+  await page.locator('#settings').tap();
+  await expect(interval.locator(':checked')).toHaveText('30 seconds');
+  await expect(shuffle).toHaveValue('10');
+});
+
+test('pause and foreground return resume polling without replaying missed reads', async ({ page }) => {
+  await page.clock.install();
+  const { reads } = await start(page);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.setSystemTime(new Date(await page.evaluate(() => Date.now() + 60000)));
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(reads).toBe(16);
+  const pause = page.locator('#pause');
+  await pause.tap();
+  await page.clock.fastForward(60000);
+  expect(reads()).toBe(16);
+  await pause.tap();
+  await expect.poll(reads).toBe(24);
 });
 
 test('rotation preserves the first visible article and keyboard focus', async ({ page }) => {

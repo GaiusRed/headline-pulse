@@ -371,7 +371,10 @@ main:not([class]) a, main[class=""] a { padding: 6px 12px; }
     padding-block: 8px;
     line-height: 1.25;
   }
-  .tapestry a { min-height: var(--band); }
+  .tapestry a {
+    height: auto !important; /* Keep wrapped headlines readable even during a paused height animation. */
+    min-height: var(--band);
+  }
   .constellation .stories { display: block; background: linear-gradient(#83544c, #83544c) 16px 0 / 1px 100% no-repeat; }
   .constellation .stories a { padding: 6px 10px 6px 36px; text-align: left; }
   .constellation .stories a svg { left: 10px; transform: none; }

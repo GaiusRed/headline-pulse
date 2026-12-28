@@ -13,7 +13,8 @@ export default defineConfig({
       ['Pixel 7', 412, 839],
       ['iPad Mini', 768, 1024],
     ].map(([name, width, height]) => ({
-      name, testMatch: 'mobile.spec.js',
+      name,
+      grep: name === 'iPhone 13' || name === 'Pixel 7' ? /mobile\.spec\.js|@phone/ : /mobile\.spec\.js/,
       use: { ...devices[name], viewport: { width, height } },
     })),
   ],

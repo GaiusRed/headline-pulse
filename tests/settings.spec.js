@@ -49,7 +49,7 @@ async function openArticle(page, name, url) {
   await article.close();
 }
 
-test('remove and add Hacker News', async ({ page, context }) => {
+test('remove and add Hacker News', { tag: '@phone' }, async ({ page, context }) => {
   await context.route(/^https:/, route => route.fulfill({ body: 'Article' }));
   const requests = await start(page);
   await settings(page, 8);
@@ -86,7 +86,7 @@ test('remove and add Hacker News', async ({ page, context }) => {
   expect(requests.filter(url => url === algolia)).toHaveLength(1);
 });
 
-test('replace Nation and Sports directly and keep Health', async ({ page, context }) => {
+test('replace Nation and Sports directly and keep Health', { tag: '@phone' }, async ({ page, context }) => {
   await context.route(/^https:/, route => route.fulfill({ body: 'Article' }));
   const requests = await start(page);
   const retained = requests.filter(url => url !== us && url !== sports);

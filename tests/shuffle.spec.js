@@ -14,7 +14,18 @@ async function start(page) {
 async function seconds(page, value) {
   await page.click('#settings');
   await page.fill('#shuffle', String(value));
+  await closeSettings(page);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse')).shuffleSeconds)).toBe(value);
+}
+
+async function closeSettings(page) {
+  await page.evaluate(() => {
+    window.settingsClosed = new Promise(resolve => {
+      document.querySelector('dialog').addEventListener('close', () => resolve(), { once: true });
+    });
+  });
   await page.keyboard.press('Escape');
+  await page.evaluate(() => window.settingsClosed);
 }
 
 async function advance(page, ms = 10000) {
@@ -25,7 +36,7 @@ async function advance(page, ms = 10000) {
   return picker.inputValue();
 }
 
-test('shuffle gives each view a turn per round and keeps polling independent', async ({ page }) => {
+test('shuffle gives each view a turn per round and keeps polling independent', { tag: '@phone' }, async ({ page }) => {
   const { reads } = await start(page);
   await page.clock.fastForward(9999);
   await expect(page.locator('#view')).toHaveValue('pulse');
@@ -97,7 +108,7 @@ test('a changed duration resets dwell and a manual choice starts a fresh round',
   await page.selectOption('#view', chosen);
   await page.click('#settings');
   await page.clock.fastForward(15000);
-  await page.keyboard.press('Escape');
+  await closeSettings(page);
   await expect(page.locator('#view')).toHaveValue(chosen);
   const round = [chosen];
   while (round.length < 6) round.push(await advance(page, 3000));

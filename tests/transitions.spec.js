@@ -13,9 +13,10 @@ async function start(page) {
 }
 
 for (const reduced of [false, true]) {
-  test('all directed switches preserve links and focus, reduced=' + reduced, async ({ page }) => {
+  test('all directed switches preserve links and focus, reduced=' + reduced, { tag: '@phone' }, async ({ page, hasTouch }) => {
     await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
     const { reads } = await start(page);
+    if (hasTouch) await page.locator('main a').nth(22).evaluate(a => a.scrollIntoView());
     const pairs = views.flatMap(from => views.filter(to => from !== to).map(to => [from, to]));
     expect(pairs).toHaveLength(30);
     const picker = page.locator('#view');
@@ -35,6 +36,7 @@ for (const reduced of [false, true]) {
       expect(durations).toEqual(reduced ? [] : [450]);
       await expect(page.locator('[inert]')).toHaveCount(0);
       await expect(picker).toBeFocused();
+      if (hasTouch) expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
       expect(await urls()).toEqual(expected);
     }
     for (const [from, to] of pairs) {

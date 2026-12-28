@@ -74,7 +74,7 @@ async function start(page) {
 }
 
 for (const failure of ['blocked', 'corrupt', 'module']) {
-  test(failure + ' failure preserves links', async ({ page }) => {
+  test(failure + ' failure preserves links', { tag: '@phone' }, async ({ page }) => {
     await page.route(failure === 'module' ? '**/pulse.js' : cdn, route => failure === 'corrupt'
       ? route.fulfill({ body: 'window.anime = {}', contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } })
       : route.abort());

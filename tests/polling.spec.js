@@ -50,7 +50,7 @@ test('shared article survives a source update', async ({ page }) => {
   await expect(links.first()).toHaveAttribute('target', '_blank');
 });
 
-test('recover without losing headlines', async ({ page }) => {
+test('recover without losing headlines', { tag: '@phone' }, async ({ page }) => {
   let reads = 0;
   await page.route('https://hn.algolia.com/**', route => {
     reads++;

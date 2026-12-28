@@ -68,6 +68,18 @@ test('Tapestry bounds extreme shares, splits zeros and fills the odd band', asyn
   expect(result.replay).toBe(0);
 });
 
+test('Tapestry keeps long phone headlines inside their links when paused mid-update', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await sample(page, 'tapestry');
+  expect(await page.evaluate(() => {
+    const { root, list, stories, update, layout } = sample;
+    root.style.width = '100%';
+    update(stories.map((story, i) => ({ ...story, title: story.title.repeat(4), score: i === 0 ? 100 : 0 })));
+    layout.pause();
+    return [...list.querySelectorAll('a')].every(link => link.scrollHeight <= link.clientHeight);
+  })).toBe(true);
+});
+
 test('Constellation holds the lead pair at the hub and lights only the new connector', async ({ page }) => {
   await sample(page, 'constellation');
   const result = await page.evaluate(() => {
