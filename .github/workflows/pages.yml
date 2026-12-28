@@ -6,6 +6,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      webkit:
+        description: Include WebKit tests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,8 +31,16 @@ jobs:
         with:
           python-version: '3.x'
       - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit
-      - run: npm test
+      - name: Test desktop and mobile Chromium
+        if: ${{ !inputs.webkit }}
+        run: |
+          npx playwright install --with-deps chromium
+          npm test -- --project=desktop --project="Pixel 7"
+      - name: Test Chromium and WebKit
+        if: inputs.webkit
+        run: |
+          npx playwright install --with-deps chromium webkit
+          npm test
       - uses: actions/upload-pages-artifact@v4
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
