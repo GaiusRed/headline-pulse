@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
     if (url === feedUrl || url.startsWith('https://hn.algolia.com/')) return route.abort();
     return route.fulfill({ body: '<rss><channel/></rss>' });
   });
-  await page.goto('/');
+  await page.goto('/#pulse');
   await page.getByRole('button', { name: 'Settings' }).click();
 });
 

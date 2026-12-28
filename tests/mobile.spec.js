@@ -1,9 +1,10 @@
+import './density.js';
 import { test, expect, dense } from './fixtures.js';
 
 async function start(page) {
   const data = await dense(page);
   await page.goto('/');
-  await expect(page.locator('.pulse a')).toHaveCount(80);
+  await expect(page.locator('.geode a')).toHaveCount(80);
   return data;
 }
 
@@ -75,12 +76,16 @@ test('touch defers bursts and restores the next survivor when the anchor disappe
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const { feeds, reads } = await start(page);
   const link = await midway(page);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
   const next = await page.locator('main a').nth(23).getAttribute('href');
   const opened = [];
   page.on('popup', popup => opened.push(popup));
   await link.dispatchEvent('touchstart');
   await link.dispatchEvent('touchmove');
-  await page.evaluate(() => scrollBy(0, 15));
+  await page.evaluate(() => new Promise(resolve => {
+    addEventListener('scroll', () => resolve(), { once: true });
+    scrollBy(0, 15);
+  }));
   feeds[2].splice(2, 1);
   feeds[0].shift();
   await page.clock.fastForward(5000);
@@ -90,7 +95,10 @@ test('touch defers bursts and restores the next survivor when the anchor disappe
   await expect(link).not.toHaveAttribute('href', next);
   await link.dispatchEvent('touchend');
   await page.clock.runFor(100);
-  await page.evaluate(() => scrollBy(0, 5));
+  await page.evaluate(() => new Promise(resolve => {
+    addEventListener('scroll', () => resolve(), { once: true });
+    scrollBy(0, 5);
+  }));
   await page.clock.runFor(100);
   await expect(link).not.toHaveAttribute('href', next);
   await page.clock.runFor(200);
@@ -99,11 +107,12 @@ test('touch defers bursts and restores the next survivor when the anchor disappe
   expect(Math.abs((await link.boundingBox()).y - 35)).toBeLessThan(2);
 });
 
-for (const view of ['pulse', 'tapestry', 'exchange', 'river', 'constellation', 'broadsheet']) {
+for (const view of ['geode', 'cutout', 'pinboard', 'warp', 'blueprint', 'neon', 'pulse', 'kraken']) {
   test(view + ' keeps all stories reachable in portrait and landscape', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await start(page);
-    await page.selectOption('#view', view);
+    const { feeds } = await dense(page);
+    feeds.forEach(feed => { feed[2].title = '東京 Manila ' + 'x'.repeat(75); });
+    await page.goto('/#' + view);
     const links = page.locator('main.' + view + ' a');
     await expect(links).toHaveCount(80);
     const { width, height } = page.viewportSize();
@@ -114,20 +123,18 @@ for (const view of ['pulse', 'tapestry', 'exchange', 'river', 'constellation', '
           document.documentElement.style.fontSize = enlarged ? '130%' : '';
           const edge = document.querySelector('nav').getBoundingClientRect().bottom;
           const failed = [];
-          for (const link of links) {
-            const title = link.querySelector('.title');
-            title.textContent = enlarged ? '東京 Manila ' + 'x'.repeat(75) : link.ariaLabel;
-          }
+          window.dispatchEvent(new Event('resize'));
           for (const link of links) {
             link.scrollIntoView({ block: 'center' });
+            if (link.getBoundingClientRect().top < edge) scrollBy(0, link.getBoundingClientRect().top - edge);
             const box = link.getBoundingClientRect();
             if (box.width < 44 || box.height < 44 || box.left < 0 || box.right > innerWidth ||
-                box.top < edge - 1 || box.bottom > innerHeight + 1 ||
+                (box.height <= innerHeight - edge && (box.top < edge - 1 || box.bottom > innerHeight + 1)) ||
                 [...link.querySelectorAll('.title, .publisher')].some(line => {
                   const rect = line.getBoundingClientRect();
                   return !line.textContent || line.scrollWidth > line.clientWidth + 1 ||
                     rect.top < box.top || rect.bottom > box.bottom ||
-                    !link.contains(document.elementFromPoint(rect.left + 1, rect.top + 1));
+                    !link.contains(document.elementFromPoint(rect.left + rect.width / 2, Math.max(edge + 1, rect.top + 4)));
                 })) failed.push(link.href);
           }
           if (document.documentElement.scrollWidth > innerWidth) failed.push('page overflow');
@@ -159,7 +166,7 @@ test('rotation during a handoff keeps the visible story and picker focus', async
   const link = await midway(page);
   const href = await link.getAttribute('href');
   await page.locator('#view').focus();
-  await page.selectOption('#view', 'exchange');
+  await page.selectOption('#view', 'warp');
   await page.locator('.departing').waitFor({ state: 'attached' });
   const { width, height } = page.viewportSize();
   await page.setViewportSize({ width: height, height: width });
@@ -173,7 +180,7 @@ test('rotation during a handoff keeps the visible story and picker focus', async
 test('a shortened story stays visible below the controls after rotation', async ({ page }) => {
   await start(page);
   const link = page.locator('main a').nth(22);
-  await page.addStyleTag({ content: '@media (orientation: portrait) { main a:nth-child(3) { min-height: 240px; } }' });
+  await page.addStyleTag({ content: '@media (orientation: portrait) { main a:nth-of-type(23) { min-height: 240px; } }' });
   await link.evaluate(a => new Promise(resolve => {
     addEventListener('scroll', () => resolve(), { once: true });
     scrollBy(0, a.getBoundingClientRect().top + 80);

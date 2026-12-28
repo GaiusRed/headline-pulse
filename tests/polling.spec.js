@@ -43,9 +43,12 @@ test('shared article survives a source update', async ({ page }) => {
   )));
   await page.goto('/');
   const links = page.getByRole('link');
-  await expect(links.locator('.title')).toHaveText(['Shared', 'Old', 'First', 'Second']);
+  const titles = () => links.locator('.title').evaluateAll(nodes => nodes.map(n => n.textContent).sort());
+  await expect.poll(titles).toEqual(['First', 'Old', 'Second', 'Shared']);
+  await expect(page.getByRole('link', { name: 'Shared' })).toHaveAttribute('data-feed', '1');
   await page.clock.fastForward(5000);
-  await expect(links.locator('.title')).toHaveText(['Lead', 'Shared', 'First', 'Second']);
+  await expect.poll(titles).toEqual(['First', 'Lead', 'Second', 'Shared']);
+  await expect(page.getByRole('link', { name: 'Shared' })).toHaveAttribute('data-feed', '7');
   await expect(page.getByRole('link', { name: 'Shared' })).toHaveCount(1);
   await expect(links.first()).toHaveAttribute('target', '_blank');
 });
@@ -107,7 +110,7 @@ test('local scores change ranking without reading a cached feed', async ({ page 
     return route.fulfill(rss(item('Older', '2026-12-28T10:00Z') + item('Newer', '2026-12-28T12:00Z'), 600));
   });
   await page.goto('/');
-  const lead = page.locator('.pulse a').first();
+  const lead = page.locator('.geode a[data-rank="1"]');
   await expect(lead).toHaveAccessibleName('Newer');
   await page.locator('#pause').click();
   await page.clock.setFixedTime(new Date('2026-12-28T18:00Z'));
@@ -119,4 +122,67 @@ test('local scores change ranking without reading a cached feed', async ({ page 
   await page.clock.fastForward(60000);
   await expect(lead).toHaveAccessibleName('Older');
   expect(reads).toBe(1);
+});
+
+test('recovery is silent and a healthy refresh counts during a reading hold', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('headline-pulse', JSON.stringify({
+    sources: ['https://example.org/feed'],
+  })));
+  await page.route('**/activity.js', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `import { createActivity as create } from './activity.js?real';
+      export function createActivity() { return window.activity = create(); }`,
+  }));
+  let reads = 0;
+  await page.route('https://example.org/feed', route => {
+    if (++reads === 2) return route.abort();
+    const older = Array.from({ length: 10 }, (_, i) => item('Older' + i)).join('');
+    return route.fulfill(rss((reads === 5 ? '' : item('Story' + reads)) + older));
+  });
+  await page.goto('/');
+  await expect(page.getByText('Story1')).toBeVisible();
+  await page.clock.fastForward(5000);
+  await expect(page.getByRole('status')).toContainText('unavailable');
+  await page.clock.fastForward(10000);
+  await expect(page.getByText('Story3')).toBeVisible();
+  const count = () => page.evaluate(() => window.activity?.snapshot(Date.now()).minute);
+  expect(await count()).toBe(0);
+  await page.locator('main').dispatchEvent('touchstart');
+  await page.clock.fastForward(5000);
+  await expect.poll(count).toBe(1);
+  await expect(page.getByText('Story3')).toBeVisible();
+  await page.locator('main').dispatchEvent('touchend');
+  await expect(page.getByText('Story4')).toBeVisible();
+  await page.clock.fastForward(5000);
+  await expect(page.getByText('Older9')).toBeVisible();
+  expect(await count()).toBe(1);
+});
+
+test('Settings holds new articles across repeated polls and releases one arrival cue', async ({ page }) => {
+  let title = 'First';
+  await page.route('**/US.xml', route => route.fulfill(rss(item(title))));
+  await page.goto('/');
+  await expect(page.locator('main a')).toHaveText(/First/);
+  await page.click('#settings');
+  title = 'Next';
+  for (let i = 0; i < 2; i++) {
+    await page.clock.fastForward(5000);
+    await page.waitForLoadState('networkidle');
+    await page.clock.runFor(50);
+    await expect(page.locator('main a')).toHaveText(/First/);
+  }
+  await page.click('#close');
+  await expect(page.locator('main a.arrival')).toHaveText(/Next/);
+});
+
+test('late initial feed responses do not create Pulse rank arrows', async ({ page }) => {
+  let pending;
+  await page.route('**/US.xml', route => route.fulfill(rss(item('Existing'))));
+  await page.route('**/Health.xml', route => { pending = route; });
+  await page.goto('/#pulse');
+  await expect(page.locator('main.pulse a')).toHaveCount(1);
+  await pending.fulfill(rss(item('Leader', new Date().toUTCString())));
+  await expect(page.locator('main.pulse a')).toHaveCount(2);
+  await expect(page.locator('main a[data-rank="1"]')).toHaveAccessibleName('Leader');
+  await expect(page.locator('main .change')).toHaveCount(0);
 });

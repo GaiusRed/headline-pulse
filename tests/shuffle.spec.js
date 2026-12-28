@@ -5,7 +5,7 @@ async function start(page) {
   await page.clock.install();
   const data = await dense(page);
   await page.goto('/');
-  await expect(page.locator('.pulse a')).toHaveCount(80);
+  await expect(page.locator('.geode a')).toHaveCount(80);
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
   await seconds(page, 10);
   return data;
@@ -39,14 +39,14 @@ async function advance(page, ms = 10000) {
 test('shuffle gives each view a turn per round and keeps polling independent', { tag: '@phone' }, async ({ page }) => {
   const { reads } = await start(page);
   await page.clock.fastForward(9999);
-  await expect(page.locator('#view')).toHaveValue('pulse');
+  await expect(page.locator('#view')).toHaveValue('geode');
   await expect.poll(reads).toBe(16);
-  const first = ['pulse', await advance(page, 1)];
-  while (first.length < 6) first.push(await advance(page));
-  expect(new Set(first).size).toBe(6);
+  const first = ['geode', await advance(page, 1)];
+  while (first.length < 8) first.push(await advance(page));
+  expect(new Set(first).size).toBe(8);
   const second = [];
-  while (second.length < 6) second.push(await advance(page));
-  expect(new Set(second).size).toBe(6);
+  while (second.length < 8) second.push(await advance(page));
+  expect(new Set(second).size).toBe(8);
   await seconds(page, 0);
   await page.clock.fastForward(60000);
   await expect(page.locator('#view')).toHaveValue(second.at(-1));
@@ -80,7 +80,7 @@ test('overlapping holds preserve the remaining time until the last reader releas
   await link.dispatchEvent('touchend');
   await page.clock.fastForward(150);
   await page.clock.fastForward(5999);
-  await expect(page.locator('#view')).toHaveValue('pulse');
+  await expect(page.locator('#view')).toHaveValue('geode');
   await advance(page, 1);
 });
 
@@ -93,7 +93,7 @@ test('a mouse-focused headline remains readable after the pointer leaves', async
   await expect(link).toBeFocused();
   await page.clock.fastForward(15000);
   await page.waitForLoadState('networkidle');
-  await expect(page.locator('#view')).toHaveValue('pulse');
+  await expect(page.locator('#view')).toHaveValue('geode');
   await page.focus('#view');
   await advance(page);
 });
@@ -103,7 +103,7 @@ test('a changed duration resets dwell and a manual choice starts a fresh round',
   await page.clock.fastForward(9000);
   await seconds(page, 3);
   await page.clock.fastForward(2999);
-  await expect(page.locator('#view')).toHaveValue('pulse');
+  await expect(page.locator('#view')).toHaveValue('geode');
   const chosen = await advance(page, 1);
   await page.selectOption('#view', chosen);
   await page.click('#settings');
@@ -111,13 +111,13 @@ test('a changed duration resets dwell and a manual choice starts a fresh round',
   await closeSettings(page);
   await expect(page.locator('#view')).toHaveValue(chosen);
   const round = [chosen];
-  while (round.length < 6) round.push(await advance(page, 3000));
-  expect(new Set(round).size).toBe(6);
+  while (round.length < 8) round.push(await advance(page, 3000));
+  expect(new Set(round).size).toBe(8);
   await page.reload();
-  await expect(page.locator('main')).toHaveClass(chosen);
+  await expect(page.locator('main')).toContainClass(chosen);
 });
 
-const alternatives = /visualizations\/(tapestry|river|exchange|constellation|broadsheet)\.js/;
+const alternatives = /visualizations\/(cutout|pinboard|warp|blueprint|neon|pulse|kraken)\.js/;
 
 test('failed rounds try one alternative per interval without spending a turn on the current view', async ({ page }) => {
   await start(page);
@@ -126,11 +126,11 @@ test('failed rounds try one alternative per interval without spending a turn on 
     attempts++;
     return route.abort();
   });
-  for (let i = 1; i <= 11; i++) {
+  for (let i = 1; i <= 15; i++) {
     await page.clock.fastForward(10000);
     await expect.poll(() => attempts).toBe(i);
     await expect(page.locator('#status')).toContainText('unavailable');
-    await expect(page.locator('#view')).toHaveValue('pulse');
+    await expect(page.locator('#view')).toHaveValue('geode');
   }
 });
 
@@ -142,27 +142,27 @@ for (const action of ['disable', 'manual', 'pause']) {
     await page.clock.fastForward(10000);
     await expect.poll(() => !!pending).toBe(true);
     await page.clock.fastForward(30000);
-    await expect(page.locator('.pulse a')).toHaveCount(80);
-    const choice = pending.request().url().includes('river.js') ? 'exchange' : 'river';
+    await expect(page.locator('.geode a')).toHaveCount(80);
+    const choice = pending.request().url().includes('warp.js') ? 'neon' : 'warp';
     if (action === 'manual') await page.selectOption('#view', choice);
     if (action === 'disable') await seconds(page, 0);
     if (action === 'pause') await page.click('#pause');
     await pending.continue();
     await page.waitForLoadState('networkidle');
     if (action === 'manual') {
-      await expect(page.locator('main')).toHaveClass(choice);
+      await expect(page.locator('main')).toContainClass(choice);
       await advance(page);
       await page.click('#settings');
       await page.selectOption('#interval', '15000');
       await page.reload();
-      await expect(page.locator('main')).toHaveClass(choice);
+      await expect(page.locator('main')).toContainClass(choice);
     } else {
       await page.clock.fastForward(30000);
-      await expect(page.locator('main')).toHaveClass('pulse');
+      await expect(page.locator('main')).toContainClass('geode');
       if (action === 'pause') {
         await page.click('#pause');
         await page.clock.fastForward(1);
-        await expect(page.locator('#view')).not.toHaveValue('pulse');
+        await expect(page.locator('#view')).not.toHaveValue('geode');
       }
     }
   });
@@ -175,8 +175,65 @@ test('a failed automatic import costs one full dwell and permits manual retry', 
   await expect(page.locator('#status')).toContainText('unavailable');
   const failed = (await page.textContent('#status')).split(' ')[0].toLowerCase();
   await page.clock.fastForward(9999);
-  await expect(page.locator('#view')).toHaveValue('pulse');
+  await expect(page.locator('#view')).toHaveValue('geode');
   expect(await advance(page, 1)).not.toBe(failed);
   await page.selectOption('#view', failed);
-  await expect(page.locator('main')).toHaveClass(failed);
+  await expect(page.locator('main')).toContainClass(failed);
+});
+
+test('ten rounds release timers, frames, artwork and object URLs', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.addInitScript(() => {
+    const frames = new Set();
+    const timers = new Set();
+    const urls = new Set();
+    const listeners = new Set();
+    const add = EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener = function (type, listener, options) {
+      if ((this === window || this === document) && options?.signal) {
+        listeners.add(listener);
+        options.signal.addEventListener('abort', () => listeners.delete(listener), { once: true });
+      }
+      return add.call(this, type, listener, options);
+    };
+    for (const [schedule, cancel, pending] of [
+      ['requestAnimationFrame', 'cancelAnimationFrame', frames],
+      ['setTimeout', 'clearTimeout', timers],
+    ]) {
+      const request = window[schedule], clear = window[cancel];
+      window[schedule] = (callback, ...args) => {
+        const id = request((...values) => {
+          pending.delete(id);
+          callback(...values);
+        }, ...args);
+        pending.add(id);
+        return id;
+      };
+      window[cancel] = id => { pending.delete(id); clear(id); };
+    }
+    const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+    URL.createObjectURL = blob => {
+      const url = create(blob);
+      urls.add(url);
+      return url;
+    };
+    URL.revokeObjectURL = url => { urls.delete(url); revoke(url); };
+    window.resources = () => ({
+      timers: timers.size, frames: frames.size, listeners: listeners.size, urls: urls.size,
+      canvases: document.querySelectorAll('canvas').length, nodes: document.querySelectorAll('*').length,
+    });
+  });
+  await start(page);
+  let baseline;
+  for (let i = 0; i < 80; i++) {
+    if (await page.inputValue('#view') === 'geode') {
+      await page.clock.runFor(50);
+      const sample = await page.evaluate(() => resources());
+      expect(sample.canvases).toBe(1);
+      expect(sample.urls).toBe(0);
+      if (baseline) expect(sample).toEqual(baseline);
+      baseline = sample;
+      await advance(page, 9950);
+    } else await advance(page);
+  }
 });

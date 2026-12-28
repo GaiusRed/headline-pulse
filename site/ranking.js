@@ -27,3 +27,35 @@ export function rankFeeds(sources, previousGroups, nowMs) {
   }
   return groups;
 }
+
+export function rankStories(groups, previous = []) {
+  const ranks = new Map(previous.map(s => [s.url, s.rank]));
+  const stories = groups.flatMap((group, feedIndex) =>
+    group.stories.map(story => ({ ...story, feedUrl: group.url, feedIndex })));
+  stories.sort((a, b) => b.score - a.score ||
+    (ranks.get(a.url) ?? Infinity) - (ranks.get(b.url) ?? Infinity) ||
+    a.feedIndex - b.feedIndex || a.position - b.position || a.url.localeCompare(b.url));
+
+  if (!stories.length) return stories;
+  const min = stories.at(-1).score;
+  const range = Math.max(1, stories[0].score - min);
+  const count = stories.length;
+  for (const [i, story] of stories.entries()) {
+    story.rank = i + 1;
+    story.power = count === 1 ? 1 :
+      .78 * (count - story.rank) / (count - 1) + .22 * (story.score - min) / range;
+  }
+  return stories;
+}
+
+export function orderStories(stories, sort, randomKeys) {
+  const ordered = [...stories];
+  if (sort === 'random') {
+    const urls = new Set(stories.map(s => s.url));
+    for (const url of randomKeys.keys()) if (!urls.has(url)) randomKeys.delete(url);
+    for (const url of urls) if (!randomKeys.has(url)) randomKeys.set(url, Math.random());
+    return ordered.sort((a, b) => randomKeys.get(a.url) - randomKeys.get(b.url) || a.rank - b.rank);
+  }
+  return ordered.sort((a, b) =>
+    (sort === 'categorized' && a.feedIndex - b.feedIndex) || a.rank - b.rank);
+}

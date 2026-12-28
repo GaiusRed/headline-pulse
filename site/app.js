@@ -1,7 +1,8 @@
 import { defaults, readFeed, sourceFor } from './feeds.js';
-import { rankFeeds } from './ranking.js';
+import { rankFeeds, rankStories, orderStories } from './ranking.js';
+import { createActivity } from './activity.js';
 import { countdown, round } from './shuffle.js';
-import { views, sections, transition } from './visualizations/index.js';
+import { views, article, transition } from './visualizations/index.js';
 
 const dialog = document.querySelector('dialog');
 const warning = document.querySelector('#warning');
@@ -16,12 +17,17 @@ const list = document.querySelector('#sources');
 let main = document.querySelector('main');
 const status = document.querySelector('#status');
 const picker = document.querySelector('#view');
+const sortButton = document.querySelector('#sort');
+const motion = document.querySelector('#motion');
+const fps = document.querySelector('#fps');
+const photos = document.querySelector('#photos');
 const pause = document.querySelector('#pause');
 
 function loadSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem('headline-pulse'));
     if (!saved) return {};
+    if (saved.sources === undefined) return saved;
     const sources = saved.sources.map(sourceFor);
     if (new Set(sources.map(source => source.url)).size !== sources.length) throw new Error();
     return { ...saved, sources };
@@ -46,7 +52,16 @@ if (template && Array.isArray(saved.proxied)) {
 }
 let interval = [5000, 15000, 30000, 60000].includes(saved.interval) ? saved.interval : 5000;
 let shuffleSeconds = Number.isSafeInteger(saved.shuffleSeconds) && saved.shuffleSeconds > 0 ? saved.shuffleSeconds : 0;
-let view = views.find(item => item.id === saved.view)?.id ?? views[0].id;
+const fragment = () => views.find(item => item.id === location.hash.slice(1))?.id;
+let view = saved.view === undefined ? views[0].id : views.find(item => item.id === saved.view)?.id ?? 'pulse';
+const orders = ['categorized', 'weights', 'random'];
+let sort = orders.includes(saved.sort) ? saved.sort : 'categorized';
+let pulseSort = saved.pulseSort === 'random' ? 'random' : 'weights';
+const randomKeys = { pulse: new Map(), shared: new Map() };
+const keysFor = id => id === 'pulse' ? randomKeys.pulse : randomKeys.shared;
+motion.value = ['still', 'subtle', 'normal', 'cinematic'].includes(saved.motion) ? saved.motion : 'normal';
+fps.value = [15, 30, 60].includes(saved.fps) ? saved.fps : 30;
+photos.checked = saved.photos !== false;
 let paused = false;
 
 function activeSource(source) {
@@ -57,6 +72,7 @@ function saveSettings() {
   try {
     localStorage.setItem('headline-pulse', JSON.stringify({
       sources: sources.map(source => source.url), interval, view, shuffleSeconds,
+      sort, pulseSort, motion: motion.value, fps: Number(fps.value), photos: photos.checked,
       template, proxied: sources.filter(source => source.proxied).map(source => source.url),
     }));
     warning.textContent = '';
@@ -77,6 +93,7 @@ function addSource(item) {
 function changeMode(source, proxied) {
   source.request?.abort();
   source.request = null;
+  source.healthy = false;
   source.proxied = proxied;
   source.retryAt = 0;
   source.delay = 0;
@@ -124,9 +141,16 @@ function showSources() {
         source.request = null;
         settle();
         sources.splice(sources.indexOf(source), 1);
+        if (paused) {
+          const remaining = sources.map(({ url }) => ({
+            url, stories: displayed.filter(story => story.feedUrl === url),
+          }));
+          displayed = rankStories(remaining, displayed);
+          render();
+        }
         showSources();
         saveSettings();
-        update();
+        update(true);
       } else {
         addSource(item);
       }
@@ -148,6 +172,7 @@ status.onclick = document.querySelector('#settings').onclick = () => {
 };
 dialog.onclose = () => {
   saveShuffle();
+  if (deferred && !paused) update();
   syncShuffle();
 };
 shuffle.oninput = () => {
@@ -227,6 +252,9 @@ let scrolling = false;
 let touching = false;
 let quiet;
 let deferred = false;
+const pendingArrivals = new Set();
+let scoreTime = Date.now();
+let baseline = false;
 
 // Ignore animation transforms when measuring the final resting position.
 function topOf(link) {
@@ -281,17 +309,38 @@ window.addEventListener('scroll', () => {
   remember();
   waitForScroll();
 });
-window.addEventListener('resize', restore);
+document.addEventListener('layoutchange', restore);
 
 let frame;
+const activity = createActivity();
+const refreshed = new Set();
+let ranked = [];
+let selected = [];
 let displayed = [];
 let instance;
 let selection = 0;
 
-function render() {
-  instance ??= sections(main, '', () => {});
+const colors = ['#ff9082', '#faca66', '#5bdbc4', '#aa9afa', '#ffa6df', '#77cafc', '#a4ec86', '#fcad74'];
+
+function model(id, arrivals = new Set()) {
+  const sort = currentSort(id);
+  const stories = orderStories(displayed, sort, keysFor(id));
+  const snapshot = activity.snapshot(Date.now());
+  if (!arrivals.size) snapshot.ink = false;
+  return { stories, sort, arrivals, baseline, activity: snapshot, sampleActivity: () => activity.snapshot(Date.now()),
+    motion: motion.value,
+    fps: Number(fps.value), photos: photos.checked };
+}
+
+function render(arrivals) {
   remember();
-  instance.update(displayed);
+  if (instance) instance.update(model(active, arrivals));
+  else {
+    const old = new Map([...main.querySelectorAll('a')].map(link => [link.href, link]));
+    const focus = document.activeElement;
+    main.replaceChildren(...displayed.map(story => article(story, old.get(story.url))));
+    if (main.contains(focus)) focus.focus({ preventScroll: true });
+  }
   restore();
 }
 
@@ -304,7 +353,7 @@ let autoLoading = false;
 const countdownForView = countdown(() => {
   if (queue[0] === active) queue.shift();
   if (!queue.length) queue = round(views, active, false);
-  switchView(queue[0], true);
+  switchView(queue[0], 'shuffle');
 });
 
 function syncShuffle(reset = false) {
@@ -328,14 +377,15 @@ function settle() {
   if (!paused) update();
 }
 
-async function switchView(id, automatic = false) {
+async function switchView(id, reason = 'manual') {
+  const automatic = reason === 'shuffle';
   const ticket = ++selection;
   switching = true;
   autoLoading = automatic;
   syncShuffle();
   settle();
   try {
-    await showView(id, automatic, ticket);
+    await showView(id, reason === 'manual', ticket);
   } finally {
     if (ticket === selection) {
       switching = autoLoading = false;
@@ -347,14 +397,15 @@ async function switchView(id, automatic = false) {
 }
 
 function saveView(id) {
+  history.replaceState(null, '', '#' + id);
   if (view === id) return;
   view = id;
   saveSettings();
 }
 
-async function showView(id, automatic, ticket) {
+async function showView(id, manual, ticket) {
   if (id === active) {
-    if (!automatic) saveView(id);
+    if (manual) saveView(id);
     return;
   }
   const destination = views.find(item => item.id === id);
@@ -365,40 +416,106 @@ async function showView(id, automatic, ticket) {
     if (ticket !== selection) return;
     autoLoading = false;
     incoming = module.mount(next);
-    incoming.update(displayed);
+    incoming.update(model(id));
     if (paused) incoming.pause();
   } catch {
     incoming?.destroy();
     if (ticket !== selection) return;
-    picker.value = active ?? view;
+    showControls(active ?? view);
     viewError = destination.label + ' unavailable';
     updateStatus();
     return;
   }
 
   remember();
-  if (active && !paused) {
-    handoff = transition(main, next);
+  const focus = main.querySelector('a:focus')?.href;
+  if (active && !paused && motion.value !== 'still') {
+    handoff = transition(main, next, motion.value);
   } else {
     main.replaceWith(next);
   }
-  instance.destroy();
+  instance?.destroy();
   instance = incoming;
   main = next;
+  if (focus) [...main.querySelectorAll('a')].find(link => link.href === focus)?.focus({ preventScroll: true });
   restore();
-  active = picker.value = id;
+  active = id;
+  showControls(id);
   viewError = '';
   updateStatus();
-  if (!automatic) saveView(id);
+  if (manual) saveView(id);
   if (handoff) {
     await handoff.finished.catch(() => {});
     if (ticket === selection) settle();
   }
 }
 
-for (const { id, label } of views) picker.add(new Option(label, id));
-picker.value = view;
+function currentSort(id) {
+  return id === 'pulse' ? pulseSort : sort;
+}
+
+function showControls(id) {
+  picker.value = id;
+  buttons.forEach(button => button.setAttribute('aria-pressed', button.value === id));
+  const order = currentSort(id);
+  sortButton.querySelector('span').textContent = order[0].toUpperCase() + order.slice(1);
+  sortButton.ariaLabel = 'Sort by ' + order;
+}
+
+const bar = document.querySelector('#views');
+const buttons = views.map(({ id, label, icon }, index) => {
+  picker.add(new Option(label, id));
+  const button = document.createElement('button');
+  button.value = id;
+  button.title = (index + 1) + ' · ' + label;
+  if (icon) button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icon + '"/></svg>';
+  button.append(label);
+  button.onclick = () => switchView(id);
+  bar.append(button);
+  return button;
+});
+showControls(fragment() ?? view);
 picker.onchange = () => switchView(picker.value);
+window.addEventListener('hashchange', () => {
+  const id = fragment();
+  if (id) switchView(id);
+});
+document.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || dialog.open ||
+      event.target.closest('button, input, select, textarea, [contenteditable]')) return;
+  let index;
+  if (/^[1-8]$/.test(event.key)) index = Number(event.key) - 1;
+  if (event.key === 'ArrowRight') index = (picker.selectedIndex + 1) % views.length;
+  if (event.key === 'ArrowLeft') index = (picker.selectedIndex + views.length - 1) % views.length;
+  if (!views[index]) return;
+  event.preventDefault();
+  switchView(views[index].id);
+});
+
+sortButton.onclick = () => {
+  const id = active ?? picker.value;
+  if (id === 'pulse') pulseSort = pulseSort === 'weights' ? 'random' : 'weights';
+  else sort = orders[(orders.indexOf(sort) + 1) % orders.length];
+  if (currentSort(id) === 'random') keysFor(id).clear();
+  showControls(id);
+  saveSettings();
+  render();
+};
+motion.onchange = fps.onchange = photos.onchange = () => {
+  saveSettings();
+  render();
+};
+
+function suspend() {
+  pendingArrivals.clear();
+  activity.suspend(Date.now());
+  refreshed.clear();
+  for (const source of sources) {
+    source.healthy = false;
+    source.request?.abort();
+    source.request = null;
+  }
+}
 
 pause.onclick = () => {
   paused = !paused;
@@ -410,29 +527,35 @@ pause.onclick = () => {
     frame = null;
     settle();
     instance?.pause();
-    for (const source of sources) {
-      source.request?.abort();
-      source.request = null;
-    }
+    suspend();
   } else {
+    scoreTime = Date.now();
     instance?.resume();
     update();
     refresh();
   }
 };
 
-function update() {
+function update(edited = false) {
   cancelAnimationFrame(frame);
   frame = null;
   updateStatus();
-  if (handoff) return;
-  if (scrolling && !dialog.open) {
+  if (paused || document.hidden) return;
+  const now = Date.now();
+  selected = rankFeeds(sources, selected, scoreTime);
+  ranked = rankStories(selected, ranked);
+  for (const url of activity.observe(ranked, refreshed, now)) pendingArrivals.add(url);
+  refreshed.clear();
+  if (handoff || scrolling || (dialog.open && !edited && !baseline)) {
     deferred = true;
     return;
   }
   deferred = false;
-  displayed = rankFeeds(sources, displayed, Date.now());
-  render();
+  displayed = ranked.map(story => ({ ...story, color: colors[story.feedIndex % colors.length] }));
+  const arrivals = new Set(displayed.filter(s => pendingArrivals.has(s.url)).map(s => s.url));
+  pendingArrivals.clear();
+  render(arrivals);
+  baseline = false;
 }
 
 function updateStatus() {
@@ -444,7 +567,7 @@ function updateStatus() {
 }
 
 async function poll(source) {
-  if (paused || source.request || Date.now() < Math.max(source.publisherAt, source.retryAt)) return;
+  if (paused || document.hidden || source.request || Date.now() < Math.max(source.publisherAt, source.retryAt)) return;
   const request = new AbortController();
   source.request = request;
   const timer = setTimeout(() => request.abort(), 15000);
@@ -452,12 +575,20 @@ async function poll(source) {
     const feed = await readFeed(source, request.signal, source.proxied ? template : undefined);
     if (source.request !== request) return;
     if (!source.category) source.label = feed.title;
+    if (source.healthy) {
+      refreshed.add(source.url);
+      const previous = new Set(source.stories.map(story => story.url));
+      for (const story of feed.stories) story.alreadyListed = previous.has(story.url);
+    }
+    if (!source.healthy) baseline = true;
+    source.healthy = true;
     source.stories = feed.stories;
     source.publisherAt = feed.nextAt;
     source.error = '';
     source.delay = 0;
   } catch (error) {
     if (source.request !== request) return;
+    source.healthy = false;
     source.error = request.signal.aborted ? 'Timed out' : error instanceof TypeError ?
       'Network error. Cross-origin reads may be blocked.' : error.message;
     if (source.proxied) source.error = 'Proxy: ' + source.error;
@@ -469,7 +600,7 @@ async function poll(source) {
     if (source.request === request) {
       source.request = null;
       if (dialog.open) updateRow(source);
-      frame ??= requestAnimationFrame(update);
+      frame ??= requestAnimationFrame(() => update());
     }
   }
 }
@@ -479,12 +610,22 @@ function refresh() {
 }
 
 refresh();
-setInterval(() => { if (!paused) update(); }, 60000);
+setInterval(() => {
+  if (!paused && !document.hidden) {
+    scoreTime = Date.now();
+    update();
+  }
+}, 60000);
 let polling = setInterval(refresh, interval);
 update();
-switchView(view);
+switchView(picker.value, 'initial');
 window.addEventListener('offline', updateStatus);
 window.addEventListener('online', updateStatus);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) refresh();
+  if (document.hidden) suspend();
+  else if (!paused) {
+    scoreTime = Date.now();
+    update();
+    refresh();
+  }
 });

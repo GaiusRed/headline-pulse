@@ -49,6 +49,28 @@ function destination(link, base) {
   return value ? URL.parse(value, base) : null;
 }
 
+function imageType(node) {
+  return /^image\//i.test(node.getAttribute('type'));
+}
+
+function photoFor(entry, source, article) {
+  for (const node of entry.getElementsByTagName('*')) {
+    const name = node.localName;
+    const media = node.namespaceURI === 'http://search.yahoo.com/mrss/';
+    const thumbnail = media && name === 'thumbnail';
+    const content = media && name === 'content' && (imageType(node) || node.getAttribute('medium') === 'image');
+    const link = node.parentElement === entry && name === 'link' && imageType(node);
+    const enclosure = node.parentElement === entry && name === 'enclosure' && imageType(node);
+    if (!thumbnail && !content && !link && !enclosure) continue;
+    const value = node.getAttribute(link ? 'href' : 'url')?.trim();
+    if (!value) continue;
+    const url = URL.parse(value, source.url);
+    if (url?.protocol !== 'https:' || url.username || url.password) continue;
+    const target = url.href.split('#')[0];
+    if (target !== source.url && target !== article.url.split('#')[0]) return url.href;
+  }
+}
+
 export function parseFeed(source, text) {
   if (source.api) {
     const { hits } = JSON.parse(text);
@@ -72,9 +94,9 @@ export function parseFeed(source, text) {
 
   const stories = [];
   const title = field(channel, 'title');
-  const publisher = source.category ? source.publisher ?? source.label : title;
+  const publisher = source.category ? source.publisher ?? source.label : title || new URL(source.url).hostname;
   for (const [index, entry] of children(channel, atom ? 'entry' : 'item').entries()) {
-    const links = children(entry, 'link');
+    const links = children(entry, 'link').filter(link => !imageType(link));
     const excluded = new Set(feedLinks);
     for (const link of links) {
       if (link.getAttribute('rel') !== 'self') continue;
@@ -93,6 +115,8 @@ export function parseFeed(source, text) {
       if (!url || excluded.has(url.href.split('#')[0])) continue;
       const article = story(field(entry, 'title'), url, date, index + 1, publisher);
       if (article) {
+        const imageUrl = photoFor(entry, source, article);
+        if (imageUrl) article.imageUrl = imageUrl;
         stories.push(article);
         break;
       }

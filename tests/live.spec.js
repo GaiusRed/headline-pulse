@@ -49,7 +49,7 @@ async function checkFeeds(page, requests, sources) {
   return usableSources;
 }
 
-test('direct defaults refresh and shuffle through all six views without losing stories', async ({ page }) => {
+test('direct defaults refresh and shuffle through all eight views without losing stories', async ({ page }) => {
   await page.addInitScript(() => {
     const timers = new Set();
     window.timerCount = () => timers.size;
@@ -73,23 +73,20 @@ test('direct defaults refresh and shuffle through all six views without losing s
   const requests = await open(page);
   const usableSources = await checkFeeds(page, requests, defaults);
   expect(usableSources.size).toBe(8);
-  await expect(page.locator('.pulse a').first()).toBeVisible();
+  await expect(page.locator('.geode a').first()).toBeVisible();
   const scripts = () => requests.filter(r => r.resourceType() === 'script').map(r => r.url());
   expect(scripts().some(url => url.endsWith('/spotlight.js'))).toBe(false);
-  const views = ['pulse', 'tapestry', 'exchange', 'river', 'constellation', 'broadsheet'];
+  const views = ['geode', 'cutout', 'pinboard', 'warp', 'blueprint', 'neon', 'pulse', 'kraken'];
   const modules = () => views.filter(id => scripts().some(url => url.endsWith('/' + id + '.js')));
-  expect(modules()).toEqual(['pulse']);
+  expect(modules()).toEqual(['geode']);
   expect(await page.evaluate(() => typeof window.anime?.animate)).toBe('function');
 
   for (const [i, source] of defaults.entries()) {
-    const section = page.locator('.pulse section').nth(i);
-    await expect(section.locator('h2')).toHaveText(source.category);
-    const link = section.locator('a').first();
-    await expect(link.locator('.publisher')).toBeVisible();
+    const articles = page.locator('main.geode a[data-feed="' + i + '"]:visible:has(.publisher:visible)');
     const links = new Set(usableSources.get(source.api ?? source.url));
     if (links.size < 10) console.log(source.label, links.size, 'unique articles');
-    await expect(section.locator('a:visible:has(.publisher:visible)')).toHaveCount(Math.min(10, links.size));
-    expect(links.has(await link.getAttribute('href'))).toBe(true);
+    await expect(articles).toHaveCount(Math.min(10, links.size));
+    for (const url of await articles.evaluateAll(nodes => nodes.map(a => a.href))) expect(links.has(url), url).toBe(true);
   }
   expect(scripts().filter(url => !url.startsWith(page.url()))).toEqual([cdn]);
   await expect.poll(() => requests.filter(r => r.resourceType() === 'fetch').length).toBeGreaterThan(8);
@@ -104,11 +101,11 @@ test('direct defaults refresh and shuffle through all six views without losing s
   const articles = () => page.locator('main a:visible:has(.publisher:visible)').evaluateAll(
     links => links.map(link => link.href).sort());
   const expected = await articles();
-  const seen = ['pulse'];
+  const seen = ['geode'];
   while (seen.length < views.length) {
     await expect(page.locator('#view')).not.toHaveValue(seen.at(-1));
     const id = await page.inputValue('#view');
-    await expect(page.locator('main')).toHaveClass(id);
+    await expect(page.locator('main')).toContainClass(id);
     await expect(page.locator('.departing')).toHaveCount(0);
     seen.push(id);
     expect(modules().sort()).toEqual([...seen].sort());
