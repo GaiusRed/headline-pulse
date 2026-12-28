@@ -191,6 +191,68 @@ document.querySelector('#add').onsubmit = event => {
   addSource(source);
 };
 
+const nav = document.querySelector('nav');
+let anchor;
+let scrolling = false;
+let touching = false;
+let quiet;
+let deferred = false;
+
+// Ignore animation transforms when measuring the final resting position.
+function topOf(link) {
+  if (getComputedStyle(link).transform === 'none') return link.getBoundingClientRect().top;
+  return link.offsetParent.getBoundingClientRect().top + link.offsetTop;
+}
+
+function remember() {
+  anchor = null;
+  if (scrollY <= 0) return;
+  const edge = nav.getBoundingClientRect().bottom;
+  const links = [...main.querySelectorAll('a')];
+  const first = links.findIndex(link => topOf(link) + link.offsetHeight > edge);
+  if (first >= 0) anchor = { top: topOf(links[first]), urls: links.slice(first).map(a => a.href) };
+}
+
+function restore() {
+  if (!anchor) return;
+  const links = new Map([...main.querySelectorAll('a')].map(a => [a.href, a]));
+  const link = links.get(anchor.urls.find(url => links.has(url)));
+  if (link) {
+    const edge = nav.getBoundingClientRect().bottom;
+    const top = anchor.top + link.offsetHeight <= edge ? edge : anchor.top;
+    scrollBy(0, topOf(link) - top);
+  }
+  remember();
+}
+
+function waitForScroll() {
+  if (!scrolling || touching) return;
+  clearTimeout(quiet);
+  quiet = setTimeout(() => {
+    scrolling = false;
+    if (deferred && !paused) update();
+    document.dispatchEvent(new Event('readingchange'));
+  }, 150);
+}
+
+document.addEventListener('touchstart', event => {
+  if (!main.contains(event.target)) return;
+  clearTimeout(quiet);
+  touching = scrolling = true;
+  document.dispatchEvent(new Event('readingchange'));
+}, { passive: true });
+for (const type of ['touchend', 'touchcancel']) {
+  document.addEventListener(type, event => {
+    touching = !!event.touches.length;
+    waitForScroll();
+  });
+}
+window.addEventListener('scroll', () => {
+  remember();
+  waitForScroll();
+});
+window.addEventListener('resize', restore);
+
 let frame;
 let displayed = [];
 let instance;
@@ -198,7 +260,9 @@ let selection = 0;
 
 function render() {
   instance ??= sections(main, '', () => {});
+  remember();
   instance.update(displayed);
+  restore();
 }
 
 let active;
@@ -234,6 +298,7 @@ async function switchView(id, automatic = false) {
     return;
   }
 
+  remember();
   if (active && !paused) {
     handoff = transition(main, next);
   } else {
@@ -242,6 +307,7 @@ async function switchView(id, automatic = false) {
   instance.destroy();
   instance = incoming;
   main = next;
+  restore();
   active = picker.value = id;
   viewError = '';
   updateStatus();
@@ -284,6 +350,11 @@ function update() {
   frame = null;
   updateStatus();
   if (handoff) return;
+  if (scrolling && !dialog.open) {
+    deferred = true;
+    return;
+  }
+  deferred = false;
   displayed = rankFeeds(sources, displayed, Date.now());
   render();
 }

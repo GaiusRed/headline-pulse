@@ -7,7 +7,7 @@
 }
 
 button, input, select {
-  min-height: 2.5rem;
+  min-height: max(44px, 2.5rem);
   box-sizing: border-box;
   border: 1px solid #565459;
   border-radius: .55rem;
@@ -23,6 +23,9 @@ button:hover { border-color: var(--coral); }
 
 dialog {
   width: min(33rem, 92vw);
+  max-height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
   box-sizing: border-box;
   padding: clamp(1rem, 4vw, 1.6rem);
   background: #18181b;
@@ -51,13 +54,22 @@ dialog h2 { margin: 1.2rem 0 .4rem; font-size: 1.1rem; }
 #sources small, #count { display: block; color: #bbb9be; font-size: .85rem; font-weight: 400; }
 #sources .error, #preview, #warning, [role=status] { color: var(--coral); }
 #preview, #warning { margin: .5rem 0 0; font-size: .9rem; }
-body { margin: 0; }
+html { overflow-anchor: none; }
+main a { scroll-margin-top: calc(60px + env(safe-area-inset-top)); }
+html:has(dialog[open]) { overflow: hidden; }
+body { margin: 0; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+dialog input, dialog select { max-width: 100%; }
+.interval, #sources li { flex-wrap: wrap; }
+#sources li > div { flex: 1 1 100px; }
 
 nav {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
   height: 60px;
-  padding: 0 12px;
+  padding: env(safe-area-inset-top) 12px 0;
   gap: 6px;
   background: #111115;
   font-size: .875rem;
@@ -192,13 +204,17 @@ main:not([class]) a, main[class=""] a { padding: 6px 12px; }
   pointer-events: none;
 }
 @media (max-width: 650px), (pointer: coarse) {
+  main, .departing, .publisher { line-height: 1.25; }
   main a, .departing a { min-height: 44px; }
   .title, .publisher { display: block; white-space: normal; overflow: visible; }
   .pulse a { height: auto; min-height: 48px; padding-block: 6px; }
 }
 @media (max-width: 600px) {
-  nav { padding: 0 6px; gap: 4px; }
-  nav strong { font-size: 0; gap: 0; }
+  nav { padding-inline: 6px; gap: 4px; }
+  nav strong { display: none; }
+  nav label { min-width: 44px; }
+  #view { max-width: 100%; }
+  [role=status]:has(#status:not(:empty)) { min-width: 44px; }
   #view { padding-left: 6px; padding-right: 28px; }
 }
 

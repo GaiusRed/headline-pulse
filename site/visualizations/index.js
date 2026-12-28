@@ -98,7 +98,7 @@ export function sections(container, id, layout) {
       state.section.remove();
       states.delete(url);
     }
-    const held = new Set([hovered, container.querySelector('a:focus')?.closest('section')]);
+    const held = new Set([hovered, container.querySelector('a:focus-visible')?.closest('section')]);
     const reserved = new Set();
     pending = null;
     for (const { section, stories } of states.values()) {
@@ -149,6 +149,7 @@ export function sections(container, id, layout) {
     const target = event.type === 'pointerout' ? event.relatedTarget : event.target;
     hovered = target?.closest?.('a')?.closest('section');
     flush();
+    document.dispatchEvent(new Event('readingchange'));
   }
   function blur() { queueMicrotask(flush); }
   container.addEventListener('pointerover', pointer);
@@ -156,6 +157,7 @@ export function sections(container, id, layout) {
   container.addEventListener('focusout', blur);
   return {
     update,
+    get reading() { return !!hovered || !!container.querySelector('a:focus-visible'); },
     pause() {
       paused = true;
       animations().forEach(animation => animation.pause());
