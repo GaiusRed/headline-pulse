@@ -49,7 +49,7 @@ async function openArticle(page, name, url) {
   await article.close();
 }
 
-test('remove and add Hacker News', async ({ page, context }) => {
+test('remove and add Hacker News', { tag: '@phone' }, async ({ page, context }) => {
   await context.route(/^https:/, route => route.fulfill({ body: 'Article' }));
   const requests = await start(page);
   await settings(page, 8);
@@ -67,7 +67,7 @@ test('remove and add Hacker News', async ({ page, context }) => {
   await expect(page.getByText('8 active')).toBeVisible();
   await add(page, 'https://news.ycombinator.com/rss');
   await expect(page.getByText(/already active/i)).toBeVisible();
-  await expect(page.getByText('Technology', { exact: true })).toHaveCount(1);
+  await expect(page.locator('#sources').getByText('Technology', { exact: true })).toHaveCount(1);
   await page.keyboard.press('Escape');
   await openArticle(page, 'Tech', 'https://example.org/tech');
   requests.length = 0;
@@ -86,7 +86,7 @@ test('remove and add Hacker News', async ({ page, context }) => {
   expect(requests.filter(url => url === algolia)).toHaveLength(1);
 });
 
-test('replace Nation and Sports directly and keep Health', async ({ page, context }) => {
+test('replace Nation and Sports directly and keep Health', { tag: '@phone' }, async ({ page, context }) => {
   await context.route(/^https:/, route => route.fulfill({ body: 'Article' }));
   const requests = await start(page);
   const retained = requests.filter(url => url !== us && url !== sports);
@@ -99,10 +99,10 @@ test('replace Nation and Sports directly and keep Health', async ({ page, contex
   requests.length = 0;
   await add(page, rappler);
   await expect(page.getByText('7 active')).toBeVisible();
-  await expect(page.getByText('Rappler Philippines')).toBeVisible();
+  await expect(page.locator('#sources').getByText('Rappler Philippines')).toBeVisible();
   await add(page, gaming);
   await expect(page.getByText('8 active')).toBeVisible();
-  await expect(page.getByText('iGaming Business Philippines')).toBeVisible();
+  await expect(page.locator('#sources').getByText('iGaming Business Philippines')).toBeVisible();
   expect(requests).toEqual([rappler, gaming]);
   await page.keyboard.press('Escape');
   await openArticle(page, 'Manila', 'https://www.rappler.com/manila');
@@ -146,7 +146,7 @@ test('preserve empty selection and refresh interval across reload', async ({ pag
   await expect(page.locator('form')).toContainText('HTTPS');
   expect(requests).toHaveLength(0);
   await add(page, rappler);
-  await expect(page.getByText('Rappler Philippines')).toBeVisible();
+  await expect(page.locator('#sources').getByText('Rappler Philippines')).toBeVisible();
   await page.clock.fastForward(15000);
   expect(requests).toEqual([rappler]);
   await page.clock.fastForward(15000);
@@ -163,4 +163,52 @@ test('corrupt preferences and denied writes leave settings usable', async ({ pag
   await page.getByRole('button', { name: 'Remove ESPN' }).click();
   await expect(page.getByText('7 active')).toBeVisible();
   await expect(page.getByRole('dialog')).toContainText(/this tab/i);
+});
+
+test('legacy Spotlight preferences retain sources, proxy choices and interval', async ({ page }) => {
+  const saved = { sources: [rappler, sports], view: 'spotlight', interval: 30000,
+    template: 'https://proxy.example/?url={url}', proxied: [sports] };
+  await page.addInitScript(value => localStorage.setItem('headline-pulse', JSON.stringify(value)), saved);
+  const scripts = [];
+  page.on('request', request => scripts.push(request.url()));
+  const requests = await start(page);
+  await expect(page.locator('#view')).toHaveValue('pulse');
+  await expect(page.locator('#view option[value=spotlight]')).toHaveCount(0);
+  expect(scripts.some(url => url.endsWith('/spotlight.js'))).toBe(false);
+  expect(requests.sort()).toEqual([rappler, saved.template.replace('{url}', encodeURIComponent(sports))].sort());
+  await settings(page, 2);
+  await expect(page.locator('#interval')).toHaveValue('30000');
+  await page.locator('#interval').selectOption('15000');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse'))))
+    .toMatchObject({ ...saved, view: 'pulse', interval: 15000 });
+});
+
+test('shuffle accepts whole seconds independently of polling and retains the last valid value', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('headline-pulse',
+    JSON.stringify({ sources: [], shuffleSeconds: '10' })));
+  await start(page);
+  await settings(page, 0);
+  const input = page.getByLabel('Randomize view every', { exact: true });
+  await expect(input).toHaveValue('0');
+  await expect(page.getByText('seconds', { exact: true })).toBeVisible();
+  await expect(page.getByText('0 keeps the current view.', { exact: true })).toBeVisible();
+  await input.fill('10');
+  await input.press('Tab');
+  await input.fill('');
+  await input.pressSequentially('1.5');
+  await input.press('Tab');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse')).shuffleSeconds)).toBe(10);
+  for (const invalid of ['', '1.5', '-1', 'abc']) {
+    await input.fill(invalid);
+    await expect(page.getByText(/whole number/)).toBeVisible();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse'))))
+      .toMatchObject({ interval: 5000, shuffleSeconds: 10 });
+  }
+  await page.keyboard.press('Escape');
+  await settings(page, 0);
+  await expect(input).toHaveValue('10');
+  await input.fill('0');
+  await input.press('Tab');
+  await expect(page.getByText(/whole number/)).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse')).shuffleSeconds)).toBe(0);
 });

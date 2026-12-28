@@ -39,7 +39,7 @@ test('only article links survive', async ({ page }) => {
   const feed = await parse(page, `<rss xmlns:atom="http://www.w3.org/2005/Atom"><channel>
     <title>Daily</title><link>https://example.org/</link>
     <atom:link rel="self" href="/rss"/>
-    <item><title>One <b>&amp; two</b></title><link>/tracker</link>
+    <item/><item><title>One <b>&amp; two</b></title><link>/tracker</link>
       <atom:link rel="canonical" href="article"/><pubDate>Sun, 01 Jan 2023 00:00:00 GMT</pubDate></item>
     <item><title>Missing</title><guid>https://example.org/id</guid><enclosure url="/video"/></item>
     <item><title>Unsafe</title><link>javascript:alert(1)</link></item>
@@ -49,17 +49,17 @@ test('only article links survive', async ({ page }) => {
     <item><link>/missing-title</link></item>
   </channel></rss>`);
   expect(feed.title).toBe('Daily');
-  expect(feed.stories).toEqual([{ title: 'One & two', url: 'https://example.org/news/article', publishedAt: 1672531200000 }]);
+  expect(feed.stories).toEqual([{ title: 'One & two', url: 'https://example.org/news/article', publishedAt: 1672531200000, position: 2, publisher: 'Daily' }]);
 });
 
 test('Atom uses HTML alternate links and retains undated stories', async ({ page }) => {
   const feed = await parse(page, `<feed xmlns="http://www.w3.org/2005/Atom">
-    <entry><title>News</title><link rel="self" href="/entry.xml"/>
+    <entry/><entry><title>News</title><link rel="self" href="/entry.xml"/>
       <link rel="alternate" href="/entry.xml#top"/>
-      <link type="application/xml" href="/raw"/><link rel="alternate" type="text/html" href="../story"/></entry>
+      <link type="application/xml" href="/raw"/><link rel="alternate" type="text/html" href="https://press.test/story"/></entry>
     <entry><title>Video</title><link rel="enclosure" href="/media"/></entry>
   </feed>`);
-  expect(feed.stories).toEqual([{ title: 'News', url: 'https://example.org/story', publishedAt: null }]);
+  expect(feed.stories).toEqual([{ title: 'News', url: 'https://press.test/story', publishedAt: null, position: 2, publisher: 'press.test' }]);
 });
 
 test('malformed XML and non-feeds fail', async ({ page }) => {
@@ -67,10 +67,10 @@ test('malformed XML and non-feeds fail', async ({ page }) => {
 });
 
 test('Algolia skips discussions and unsafe or missing links', async ({ page }) => {
-  const feed = await parse(page, JSON.stringify({ hits: [
+  const feed = await parse(page, JSON.stringify({ hits: [null,
     { title: 'News', url: 'https://example.org/article', created_at: '2023-01-01T00:00:00Z' },
     { title: 'Discussion', url: 'https://news.ycombinator.com/item?id=1' },
     { title: 'Missing' }, { title: 'Unsafe', url: 'data:text/html,hello' }, { url: 'https://example.org/' },
   ] }), 'news.ycombinator.com');
-  expect(feed.stories).toEqual([{ title: 'News', url: 'https://example.org/article', publishedAt: 1672531200000 }]);
+  expect(feed.stories).toEqual([{ title: 'News', url: 'https://example.org/article', publishedAt: 1672531200000, position: 2, publisher: 'example.org via Hacker News' }]);
 });

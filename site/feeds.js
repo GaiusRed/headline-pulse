@@ -6,14 +6,14 @@ const hackerNews = {
 };
 
 export const defaults = [
-  { category: 'World', label: 'The Straits Times World', url: 'https://www.straitstimes.com/news/world/rss.xml' },
-  { category: 'Nation', label: 'The New York Times U.S.', url: 'https://rss.nytimes.com/services/xml/rss/nyt/US.xml' },
-  { category: 'Business', label: 'CNA Business', url: 'https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6936' },
+  { category: 'World', label: 'The Straits Times World', publisher: 'The Straits Times', url: 'https://www.straitstimes.com/news/world/rss.xml' },
+  { category: 'Nation', label: 'The New York Times U.S.', publisher: 'The New York Times', url: 'https://rss.nytimes.com/services/xml/rss/nyt/US.xml' },
+  { category: 'Business', label: 'CNA Business', publisher: 'CNA', url: 'https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6936' },
   hackerNews,
-  { category: 'Entertainment', label: 'Pitchfork News', url: 'https://pitchfork.com/feed/feed-news/rss' },
+  { category: 'Entertainment', label: 'Pitchfork News', publisher: 'Pitchfork', url: 'https://pitchfork.com/feed/feed-news/rss' },
   { category: 'Sports', label: 'ESPN', url: 'https://www.espn.com/espn/rss/news' },
-  { category: 'Science', label: 'WIRED Science', url: 'https://www.wired.com/feed/category/science/latest/rss' },
-  { category: 'Health', label: 'The New York Times Health', url: 'https://rss.nytimes.com/services/xml/rss/nyt/Health.xml' },
+  { category: 'Science', label: 'WIRED Science', publisher: 'WIRED', url: 'https://www.wired.com/feed/category/science/latest/rss' },
+  { category: 'Health', label: 'The New York Times Health', publisher: 'The New York Times', url: 'https://rss.nytimes.com/services/xml/rss/nyt/Health.xml' },
 ];
 
 export function sourceFor(input) {
@@ -28,12 +28,12 @@ export function sourceFor(input) {
   return defaults.find(source => source.url === url.href) ?? { url: url.href, label: url.hostname };
 }
 
-function story(title, url, date) {
+function story(title, url, date, position, publisher) {
   if (typeof title !== 'string' || !title.trim() || !url) return null;
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
   if (url.hostname === 'news.ycombinator.com' && url.pathname === '/item') return null;
   const time = Date.parse(date);
-  return { title: title.trim(), url: url.href, publishedAt: Number.isFinite(time) ? time : null };
+  return { title: title.trim(), url: url.href, position, publisher: publisher || url.hostname, publishedAt: Number.isFinite(time) ? time : null };
 }
 
 function children(parent, name) {
@@ -52,7 +52,10 @@ function destination(link, base) {
 export function parseFeed(source, text) {
   if (source.api) {
     const { hits } = JSON.parse(text);
-    const stories = hits.map(hit => story(hit?.title, URL.parse(hit?.url), hit?.created_at));
+    const stories = hits.map((hit, index) => {
+      const url = URL.parse(hit?.url);
+      return story(hit?.title, url, hit?.created_at, index + 1, url?.hostname + ' via Hacker News');
+    });
     return { title: source.label, stories: stories.filter(Boolean) };
   }
 
@@ -68,7 +71,9 @@ export function parseFeed(source, text) {
   }
 
   const stories = [];
-  for (const entry of children(channel, atom ? 'entry' : 'item')) {
+  const title = field(channel, 'title');
+  const publisher = source.category ? source.publisher ?? source.label : title;
+  for (const [index, entry] of children(channel, atom ? 'entry' : 'item').entries()) {
     const links = children(entry, 'link');
     const excluded = new Set(feedLinks);
     for (const link of links) {
@@ -86,7 +91,7 @@ export function parseFeed(source, text) {
     for (const link of [...canonical, ...alternate]) {
       const url = destination(link, source.url);
       if (!url || excluded.has(url.href.split('#')[0])) continue;
-      const article = story(field(entry, 'title'), url, date);
+      const article = story(field(entry, 'title'), url, date, index + 1, publisher);
       if (article) {
         stories.push(article);
         break;
@@ -94,7 +99,7 @@ export function parseFeed(source, text) {
     }
   }
   const ttl = Number(field(channel, 'ttl')) * 60000;
-  return { title: field(channel, 'title') || source.label, stories, ttl: Number.isFinite(ttl) ? ttl : 0 };
+  return { title: title || source.label, stories, ttl: Number.isFinite(ttl) ? ttl : 0 };
 }
 
 export async function readFeed(source, signal, template) {

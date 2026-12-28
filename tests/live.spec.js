@@ -49,26 +49,75 @@ async function checkFeeds(page, requests, sources) {
   return usableSources;
 }
 
-test('published defaults refresh', async ({ page }) => {
+test('direct defaults refresh and shuffle through all six views without losing stories', async ({ page }) => {
+  await page.addInitScript(() => {
+    const timers = new Set();
+    window.timerCount = () => timers.size;
+    for (const type of ['Timeout', 'Interval']) {
+      const schedule = window['set' + type];
+      const clear = window['clear' + type];
+      window['set' + type] = (callback, delay, ...args) => {
+        const id = schedule(() => {
+          if (type === 'Timeout') timers.delete(id);
+          callback(...args);
+        }, delay);
+        timers.add(id);
+        return id;
+      };
+      window['clear' + type] = id => {
+        timers.delete(id);
+        clear(id);
+      };
+    }
+  });
   const requests = await open(page);
   const usableSources = await checkFeeds(page, requests, defaults);
   expect(usableSources.size).toBe(8);
   await expect(page.locator('.pulse a').first()).toBeVisible();
   const scripts = () => requests.filter(r => r.resourceType() === 'script').map(r => r.url());
   expect(scripts().some(url => url.endsWith('/spotlight.js'))).toBe(false);
+  const views = ['pulse', 'tapestry', 'exchange', 'river', 'constellation', 'broadsheet'];
+  const modules = () => views.filter(id => scripts().some(url => url.endsWith('/' + id + '.js')));
+  expect(modules()).toEqual(['pulse']);
+  expect(await page.evaluate(() => typeof window.anime?.animate)).toBe('function');
 
-  // Removing the lead story's source triggers a real transition even on a quiet news day.
-  const lead = await page.locator('.pulse a').first().getAttribute('href');
-  const source = defaults.find(item => usableSources.get(item.api ?? item.url).includes(lead));
-  await page.getByRole('button', { name: 'Remove ' + source.label }).click();
-  await page.waitForFunction(() => Number(document.querySelector('#signal')?.getAttribute('y1')) > 0, null, { timeout: 3000 });
-  await page.locator('#close').click();
-  await page.locator('#view').selectOption('spotlight');
-  await page.waitForFunction(() => document.querySelector('.spotlight svg')?.style.transform.includes('scale('), null, { timeout: 18000 });
-  await page.locator('#view').selectOption('pulse');
-  await expect(page.locator('.pulse a').first()).toBeVisible();
+  for (const [i, source] of defaults.entries()) {
+    const section = page.locator('.pulse section').nth(i);
+    await expect(section.locator('h2')).toHaveText(source.category);
+    const link = section.locator('a').first();
+    await expect(link.locator('.publisher')).toBeVisible();
+    const links = new Set(usableSources.get(source.api ?? source.url));
+    if (links.size < 10) console.log(source.label, links.size, 'unique articles');
+    await expect(section.locator('a:visible:has(.publisher:visible)')).toHaveCount(Math.min(10, links.size));
+    expect(links.has(await link.getAttribute('href'))).toBe(true);
+  }
   expect(scripts().filter(url => !url.startsWith(page.url()))).toEqual([cdn]);
   await expect.poll(() => requests.filter(r => r.resourceType() === 'fetch').length).toBeGreaterThan(8);
+  await page.selectOption('#interval', '60000');
+  // Wait until the refresh has cleared its request timeouts.
+  const activeTimers = () => page.evaluate(() => window.timerCount());
+  await expect.poll(activeTimers).toBe(2);
+  await page.fill('#shuffle', '3');
+  await page.locator('#close').click();
+  await page.mouse.move(1, 1);
+
+  const articles = () => page.locator('main a:visible:has(.publisher:visible)').evaluateAll(
+    links => links.map(link => link.href).sort());
+  const expected = await articles();
+  const seen = ['pulse'];
+  while (seen.length < views.length) {
+    await expect(page.locator('#view')).not.toHaveValue(seen.at(-1));
+    const id = await page.inputValue('#view');
+    await expect(page.locator('main')).toHaveClass(id);
+    await expect(page.locator('.departing')).toHaveCount(0);
+    seen.push(id);
+    expect(modules().sort()).toEqual([...seen].sort());
+    expect(await articles()).toEqual(expected);
+    // Polling, ranking and the next shuffle turn.
+    await expect.poll(activeTimers).toBe(3);
+  }
+  expect(seen.sort()).toEqual(views.sort());
+  expect(requests.filter(r => r.isNavigationRequest())).toHaveLength(1);
 });
 
 test('restore Hacker News', async ({ page }) => {

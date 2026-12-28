@@ -34,7 +34,7 @@ test('proxy needs explicit consent', async ({ page, context }) => {
   await expect(optIn).toBeVisible();
   expect(proxyRequests).toHaveLength(0);
   await optIn.click();
-  await expect(page.locator('main')).toHaveText('News');
+  await expect(page.locator('main .title')).toHaveText('News');
   expect(new URL(proxyRequests[0]).searchParams.get('url')).toBe(feedUrl);
   await page.reload({ waitUntil: 'networkidle' });
   expect(proxyRequests).toHaveLength(2);
@@ -55,7 +55,7 @@ test('changing the endpoint cancels old results', async ({ page }) => {
   await expect(page.getByText('Use my proxy')).toBeVisible();
   await pending.fulfill({ body: story });
   await page.waitForLoadState('networkidle');
-  await expect(page.locator('main')).toBeEmpty();
+  await expect(page.locator('main a')).toHaveCount(0);
   await page.route('https://other.example/**', route => route.fulfill({ body: '<rss>' }));
   await page.getByText('Use my proxy').click();
   await expect(page.getByRole('dialog').getByText(/invalid feed XML/i)).toBeVisible();
@@ -94,7 +94,7 @@ test('mode changes honor publisher retry and freshness deadlines', async ({ page
   await page.waitForLoadState('networkidle');
   expect(proxied).toBe(0);
   await page.clock.fastForward(15000);
-  await expect(page.locator('main')).toHaveText('News');
+  await expect(page.locator('main .title')).toHaveText('News');
   await page.getByText('Retry direct').click();
   await page.clock.fastForward(20000);
   await page.waitForLoadState('networkidle');

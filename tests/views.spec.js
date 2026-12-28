@@ -1,4 +1,60 @@
-import { test, expect, cdn } from './fixtures.js';
+import { test, expect, cdn, dense } from './fixtures.js';
+
+test('Pulse fits ten attributed articles per section in the desktop viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await dense(page);
+  await page.goto('/');
+  await expect(page.locator('.pulse a')).toHaveCount(80);
+  const sections = page.locator('main section');
+  expect(await sections.evaluateAll(nodes => nodes.map(node => node.querySelectorAll('a').length))).toEqual(Array(8).fill(10));
+  await expect(page.locator('main .publisher')).toHaveCount(80);
+  expect(await page.locator('main a').evaluateAll(links => links.every(a => {
+    const rect = a.getBoundingClientRect();
+    return rect.top >= 60 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth &&
+      a.ariaDescription === a.querySelector('.publisher').textContent && !!a.ariaDescription;
+  }))).toBe(true);
+  await expect(sections.nth(3).locator('a').first()).toHaveAccessibleDescription('example.org via Hacker News');
+  const last = page.locator('main a').last();
+  await last.focus();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(last).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1366);
+});
+
+test('empty, short and additional sections remain in configured order', async ({ page, context }) => {
+  await context.route('https://example.org/**', route => route.fulfill({ body: 'Article' }));
+  const { feeds } = await dense(page);
+  feeds[0] = [];
+  feeds[1].length = 2;
+  await page.clock.install();
+  let label = 'Custom';
+  await page.route('https://custom.example/', route => route.fulfill({
+    body: `<rss><channel><title>${label}</title><item><title>&lt;script&gt;</title><link>https://example.org/new</link></item></channel></rss>`,
+  }));
+  await page.goto('/');
+  await page.locator('#settings').click();
+  await page.locator('#url').fill('https://custom.example/');
+  await page.getByRole('button', { name: 'Add feed' }).click();
+  await page.locator('#close').click();
+  const sections = page.locator('.pulse section');
+  await expect(sections).toHaveCount(9);
+  await expect(sections.first().locator('a')).toHaveCount(0);
+  await expect(sections.nth(1).locator('a')).toHaveCount(2);
+  const link = sections.last().getByRole('link', { name: '<script>', exact: true });
+  await expect(link).toHaveAccessibleDescription('Custom');
+  label = '&lt;img&gt;';
+  await page.clock.fastForward(5000);
+  await expect(link).toHaveAccessibleDescription('<img>');
+  await expect(link.locator('img,script')).toHaveCount(0);
+  expect(await link.evaluate(a => a.getAnimations().length)).toBe(0);
+  for (const selector of ['.title', '.publisher']) {
+    const opened = page.waitForEvent('popup');
+    await link.locator(selector).click();
+    const popup = await opened;
+    await expect(popup).toHaveURL('https://example.org/new');
+    await popup.close();
+  }
+});
 
 const longTitle = 'Observatory releases first images of a newborn star emerging from the dust behind a distant spiral galaxy';
 const view = page => page.getByRole('combobox', { name: 'View' });
@@ -13,81 +69,38 @@ async function start(page) {
     return route.fulfill({ json: { hits: titles.map(title => ({ title, url: 'https://example.org/' + title })) } });
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('link').first()).toHaveText(longTitle);
+  await expect(page.getByRole('link').first()).toHaveAccessibleName(longTitle);
   return { titles, reads: () => reads };
 }
 
 for (const failure of ['blocked', 'corrupt', 'module']) {
-  test(failure + ' failure preserves links', async ({ page }) => {
+  test(failure + ' failure preserves links', { tag: '@phone' }, async ({ page }) => {
     await page.route(failure === 'module' ? '**/pulse.js' : cdn, route => failure === 'corrupt'
       ? route.fulfill({ body: 'window.anime = {}', contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } })
       : route.abort());
-    const { titles } = await start(page);
+    const { titles, reads } = await start(page);
     await page.waitForLoadState('networkidle');
+    const lead = page.getByRole('link').first();
+    await lead.focus();
+    await page.clock.fastForward(5000);
+    await page.waitForLoadState('networkidle');
+    await expect.poll(reads).toBe(2);
+    await page.clock.runFor(50);
+    await expect(lead).toBeFocused();
+    await view(page).focus();
     titles.unshift('Fresh');
     await page.clock.fastForward(5000);
     await expect(page.getByRole('link').first()).toHaveAttribute('href', 'https://example.org/Fresh');
-    await expect(page.locator('main svg')).toHaveCount(0);
+    await expect(page.getByRole('link').first()).toHaveAccessibleDescription('example.org via Hacker News');
     await page.getByRole('button', { name: 'Settings' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
   });
 }
 
-test('last selection wins', async ({ page }) => {
-  let delayed;
-  await page.route('**/spotlight.js', route => { delayed = route; });
-  const { reads } = await start(page);
-  await expect(page.locator('.pulse svg')).toBeVisible();
-  await view(page).selectOption('spotlight');
-  await expect.poll(() => !!delayed).toBe(true);
-  await view(page).selectOption('pulse');
-  await delayed.continue();
-  await page.waitForLoadState('networkidle');
-  await expect(page.locator('.pulse svg')).toHaveCount(1);
-  expect(reads()).toBe(1);
-  await view(page).selectOption('spotlight');
-  await expect(page.locator('.spotlight svg')).toBeVisible();
-  await view(page).selectOption('pulse');
-  await expect(page.locator('.pulse svg')).toBeVisible();
-  await page.clock.fastForward(12000);
-  await expect(page.getByRole('link').first()).toHaveText(longTitle);
-  expect(reads()).toBe(2);
-});
-
-test('paused switching freezes rotation and polling until resume', async ({ page }) => {
-  const { reads } = await start(page);
-  await page.getByRole('button', { name: 'Pause' }).click();
-  await view(page).selectOption('spotlight');
-  await expect(page.locator('.spotlight svg')).toBeVisible();
-  await expect(page.getByRole('link')).toHaveText(longTitle);
-  await page.clock.fastForward(15000);
-  await expect(page.getByRole('link')).toHaveText(longTitle);
-  expect(reads()).toBe(1);
-  await page.getByRole('button', { name: 'Resume' }).click();
-  await expect.poll(reads).toBe(2);
-  await page.reload();
-  await expect(view(page)).toHaveValue('spotlight');
-});
-
-test('Spotlight advances after 12 seconds and prioritizes a fresh lead', async ({ page }) => {
-  const { titles } = await start(page);
-  await view(page).selectOption('spotlight');
-  const link = page.locator('.spotlight a');
-  await expect(link).toHaveText(longTitle);
-  await page.clock.fastForward(12000);
-  await expect(link).toHaveText('Article 0');
-  titles.unshift('Fresh');
-  await page.clock.fastForward(5000);
-  await page.waitForLoadState('networkidle');
-  await expect(link).toHaveText('Article 0');
-  await page.clock.fastForward(7000);
-  await expect(link).toHaveText('Fresh');
-});
-
 test('focused stories hold position through refresh and hover', async ({ page }) => {
   const { titles } = await start(page);
-  await expect(page.locator('.pulse svg')).toBeVisible();
-  const lead = page.getByText(longTitle);
+  await expect(page.locator('.pulse a').first()).toBeVisible();
+  const lead = page.getByRole('link', { name: longTitle });
   await lead.focus();
   const box = await lead.boundingBox();
   titles.unshift('New');
@@ -100,42 +113,36 @@ test('focused stories hold position through refresh and hover', async ({ page })
   await view(page).focus();
   expect(await lead.boundingBox()).toEqual(box);
   await page.mouse.move(0, 0);
-  await expect(page.getByRole('link').first()).toHaveText('New');
+  await expect(page.getByRole('link').first()).toHaveAccessibleName('New');
 });
 
 for (const reduced of [false, true]) {
   test(reduced ? 'reduced motion is immediate' : 'a burst moves once', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
     const { titles } = await start(page);
-    await expect(page.locator('.pulse svg')).toBeVisible();
+    await expect(page.locator('.pulse a').first()).toBeVisible();
     await page.evaluate(() => {
-      window.moves = 0;
-      const animate = window.anime.animate;
-      window.anime.animate = (...args) => {
-        window.moves++;
-        return animate(...args);
+      window.moves = [];
+      window.slides = [];
+      const slide = Element.prototype.animate;
+      Element.prototype.animate = function (frames, options) {
+        if (this.matches('a')) window.slides.push(options.duration);
+        if (this.matches('i')) window.moves.push(options.duration);
+        return slide.call(this, frames, options);
       };
     });
     titles.unshift('First', 'Second');
     await page.clock.fastForward(5000);
-    await expect(page.getByRole('link').first()).toHaveText('First');
+    await expect(page.getByRole('link').first()).toHaveAccessibleName('First');
+    expect(await page.evaluate(() => window.slides)).toEqual(reduced ? [] : Array(10).fill(400));
     titles.push('Below the fold');
     await page.clock.fastForward(5000);
     await page.waitForLoadState('networkidle');
-    expect(await page.evaluate(() => window.moves)).toBe(reduced ? 0 : 1);
-    for (const [width, height] of [[1920, 1080], [390, 844]]) {
-      await page.setViewportSize({ width, height });
-      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      const boxes = await page.locator('main a').evaluateAll(links => links.map(a => a.getBoundingClientRect().toJSON()));
-      expect(boxes.length).toBeGreaterThan(2);
-      const visibleOverlaps = boxes.filter((rect, i) => rect.right > width || rect.bottom > height ||
-        (i && rect.top < boxes[i - 1].bottom)).length;
-      expect(visibleOverlaps).toBe(0);
-    }
+    expect(await page.evaluate(() => window.moves)).toEqual(reduced ? [] : [300]);
   });
 }
 
-test('pause discards a pending read before switching views', async ({ page }) => {
+test('pause discards a pending read', async ({ page }) => {
   const { reads } = await start(page);
   let pending;
   await page.route('https://hn.algolia.com/**', route => { pending = route; }, { times: 1 });
@@ -144,29 +151,14 @@ test('pause discards a pending read before switching views', async ({ page }) =>
   await page.getByRole('button', { name: 'Pause' }).click();
   await pending.fulfill({ json: { hits: [] } });
   await page.waitForLoadState('networkidle');
-  await view(page).selectOption('spotlight');
-  await expect(page.locator('.spotlight a')).toHaveText(longTitle);
+  await expect(page.locator('.pulse a').first()).toHaveAccessibleName(longTitle);
   await page.getByRole('button', { name: 'Resume' }).click();
   await expect.poll(reads).toBe(2);
 });
 
-test('shrinking Pulse keeps the last focused headline in view until blur', async ({ page }) => {
-  await start(page);
-  const last = page.locator('.pulse a').last();
-  await last.focus();
-  const focused = page.getByText(await last.textContent(), { exact: true });
-  await page.setViewportSize({ width: 320, height: 330 });
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await expect(focused).toBeFocused();
-  await expect(focused).toBeInViewport();
-  await view(page).focus();
-  await expect(focused).toHaveCount(0);
-  await expect(page.getByText(longTitle)).toBeInViewport();
-});
-
 test('paused Pulse clears stories when their source is removed', async ({ page }) => {
   await start(page);
-  await expect(page.locator('.pulse svg')).toBeVisible();
+  await expect(page.locator('.pulse a').first()).toBeVisible();
   await page.getByRole('button', { name: 'Pause' }).click();
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: /Remove Hacker News/ }).click();
@@ -175,29 +167,35 @@ test('paused Pulse clears stories when their source is removed', async ({ page }
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
 });
 
-test('resize keeps focus and fits the lead inside the halo', async ({ page }) => {
+test('slow imports cannot override a newer pick or restore a removed feed', async ({ page }) => {
   await start(page);
-  const link = page.locator('.pulse a').first();
-  await link.focus();
-  await page.setViewportSize({ width: 320, height: 568 });
-  await expect(page.locator('.pulse a').first()).toHaveCSS('font-size', '32px');
-  await expect(link).toBeFocused();
-  await view(page).selectOption('spotlight');
-  const box = await page.locator('.spotlight a').boundingBox();
-  expect(Math.hypot(box.width, box.height)).toBeLessThan(236);
+  let pending;
+  await page.route('**/river.js', route => { pending = route; });
+  await view(page).selectOption('river');
+  await expect.poll(() => !!pending).toBe(true);
+  await expect(page.locator('.pulse a')).toHaveCount(10);
+  await view(page).selectOption('tapestry');
+  await expect(page.locator('main.tapestry a')).toHaveCount(10);
+  await page.locator('#settings').click();
+  await page.getByRole('button', { name: /Remove Hacker News/ }).click();
+  await expect(page.locator('a[href]')).toHaveCount(0);
+  await pending.continue();
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('main')).toHaveClass('tapestry');
+  await expect(page.locator('a[href]')).toHaveCount(0);
 });
 
-test('a burst cannot replace a focused Spotlight article', async ({ page }) => {
-  const { titles } = await start(page);
-  await view(page).selectOption('spotlight');
-  const link = page.locator('.spotlight a');
-  await link.focus();
-  titles.unshift(...Array.from({ length: 11 }, (_, i) => 'New ' + i));
-  await page.clock.fastForward(12000);
-  await page.waitForLoadState('networkidle');
-  await expect(link).toBeFocused();
-  await expect(link).toHaveText(longTitle);
-  await view(page).focus();
-  await page.clock.fastForward(12000);
-  await expect(link).toHaveText('New 0');
+test('pause settles a handoff and permits instant changes without reads', async ({ page }) => {
+  const { reads } = await start(page);
+  await expect(page.locator('.pulse a')).toHaveCount(10);
+  await view(page).selectOption('exchange');
+  await page.locator('main.exchange').waitFor({ state: 'attached' });
+  expect(await page.evaluate(() => document.getAnimations().length)).toBeGreaterThan(0);
+  await page.locator('#pause').click();
+  await expect(page.locator('[inert]')).toHaveCount(0);
+  await view(page).selectOption('river');
+  await expect(page.locator('main.river a')).toHaveCount(10);
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+  await page.clock.fastForward(10000);
+  expect(reads()).toBe(1);
 });
