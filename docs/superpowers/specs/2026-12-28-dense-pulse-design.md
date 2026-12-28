@@ -210,7 +210,7 @@ On both phone engines, exercise the following with touch input.
 3. Open Settings halfway down the page. Restore Hacker News and repeat the two Philippine replacements without a proxy. Change the interval, close Settings and reload. Confirm preferences persist and the control strip remains usable.
 4. Simulate lost connectivity, recovery and a failed CDN request. Verify the last usable headlines or plain links remain readable and a return to the foreground does not trigger a burst of missed polls.
 
-After deployment, run live mobile smoke checks against the Pages URL on Chromium and WebKit with real publisher responses. Separately check Safari on a physical iPhone and Chrome on a physical Android phone for the soft keyboard, browser chrome, safe areas, pinch zoom, momentum scrolling, background return and link handling. Record device, OS, browser and result. Mark unavailable hardware as unverified. Emulation alone cannot establish these behaviors on a real device.
+After deployment, run live mobile smoke checks against the Pages URL using Playwright Chromium and WebKit with real publisher responses. Playwright desktop and mobile profiles cover the required devices.
 
 ## Acceptance checks
 

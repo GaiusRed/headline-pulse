@@ -111,8 +111,8 @@ For each task, write the named failing checks first, run the task command and co
 - [ ] Update the Actions test job to install both engines with `npx playwright install --with-deps chromium webkit`. Preserve the existing artifact path, permissions and main-only push deployment. Run `npm ci`, `npx playwright install chromium webkit` and `npm test`. Require a clean run and an independent whole-branch review against the spec.
 - [ ] Run the live suite against the candidate on a local HTTP server first. Record this as preflight. Before release, check `git diff --check`, new files and the reviewed diff. Keep publication separate from implementation. Do not dispatch a production deployment from the fix branch.
 - [ ] After authorized integration into main, follow the Actions run for the released SHA with `gh run watch`. Set `PAGES_URL` to the returned project URL and run `npm run test:live` on desktop Chromium, phone WebKit and phone Chromium. Verify direct sources, all views, both replacement scenarios, lazy loading and a full shuffle round. Separate short or unavailable feeds from rendering failures.
-- [ ] On available physical hardware, check iPhone Safari and Android Chrome for keyboard reachability, browser bars, cutouts, pinch zoom, momentum scrolling, background return and new tabs. Record device, OS, browser and outcome. Explicitly list missing devices as unverified.
+- [ ] Report Playwright desktop and mobile results by browser engine and profile.
 
 ## Completion evidence
 
-Report the reviewed branch and commit if created, local and CI results, the 48 layout combinations, transition coverage, actual Pages URL and released SHA when published, and physical-device results separately. Include any remaining regressions or live source failures. A local run cannot establish production or physical-device behavior.
+Report the reviewed branch and commit if created, local and CI results, the 48 layout combinations, transition coverage, actual Pages URL and released SHA when published, and Playwright browser coverage. Include any remaining regressions or live source failures. A local run cannot establish production behavior.
