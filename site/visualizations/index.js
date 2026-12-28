@@ -1,5 +1,10 @@
 export const views = [
   { id: 'pulse', label: 'Pulse', load: () => import('./pulse.js') },
+  { id: 'tapestry', label: 'Tapestry', load: () => import('./tapestry.js') },
+  { id: 'exchange', label: 'Exchange', load: () => import('./exchange.js') },
+  { id: 'river', label: 'River', load: () => import('./river.js') },
+  { id: 'constellation', label: 'Constellation', load: () => import('./constellation.js') },
+  { id: 'broadsheet', label: 'Broadsheet', load: () => import('./broadsheet.js') },
 ];
 
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)');
