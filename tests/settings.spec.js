@@ -212,3 +212,61 @@ test('shuffle accepts whole seconds independently of polling and retains the las
   await expect(page.getByText(/whole number/)).toHaveCount(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse')).shuffleSeconds)).toBe(0);
 });
+
+test('saved Pulse survives and invalid fields recover independently', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const saved = { sources: [], view: 'pulse', sort: 'random', pulseSort: 'categorized',
+    motion: 'wrong', fps: '60', photos: false };
+  await page.addInitScript(value => localStorage.setItem('headline-pulse', JSON.stringify(value)), saved);
+  await start(page);
+  await expect(page.locator('#view')).toHaveValue('pulse');
+  expect(await page.locator('#view').evaluate(el => el.clientWidth -
+    parseFloat(getComputedStyle(el).paddingRight) - parseFloat(getComputedStyle(el).paddingLeft))).toBeGreaterThanOrEqual(32);
+  await expect(page.locator('#sort')).toHaveText('Weights');
+  await settings(page, 0);
+  await expect(page.getByRole('combobox', { name: 'Motion' })).toHaveValue('normal');
+  await expect(page.locator('#fps')).toHaveValue('30');
+  await expect(page.locator('#photos')).not.toBeChecked();
+  await page.selectOption('#motion', 'subtle');
+  await page.selectOption('#fps', '15');
+  await page.check('#photos');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse'))))
+    .toMatchObject({ ...saved, pulseSort: 'weights', motion: 'subtle', fps: 15, photos: true });
+});
+
+test('fragment wins on load and Pulse sort stays separate through view changes', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('headline-pulse',
+    JSON.stringify({ sources: [], view: 'pulse' })));
+  await page.goto('/#kraken');
+  await expect(page.locator('#view')).toHaveValue('kraken');
+  await expect(page.locator('#sort')).toHaveText('Categorized');
+  await page.click('#sort');
+  await page.keyboard.press('7');
+  await expect(page.locator('#view')).toHaveValue('kraken');
+  await page.locator('#sort').blur();
+  await page.keyboard.press('7');
+  await expect(page).toHaveURL(/#pulse$/);
+  await page.click('#sort');
+  await expect(page.locator('#sort')).toHaveText('Random');
+  await page.locator('#sort').blur();
+  await page.keyboard.press('ArrowRight');
+  await expect(page).toHaveURL(/#kraken$/);
+  await expect(page.locator('#sort')).toHaveText('Weights');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse'))))
+    .toMatchObject({ view: 'kraken', sort: 'weights', pulseSort: 'random' });
+});
+
+test('rejected import keeps the current view and permits retry from desktop controls', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.route('**/kraken.js', route => route.abort(), { times: 1 });
+  await start(page);
+  const button = page.getByRole('button', { name: 'Kraken', exact: true });
+  await expect(button).toBeVisible();
+  await button.click();
+  await expect(page.locator('#status')).toContainText('unavailable');
+  await expect(page.locator('#view')).toHaveValue('geode');
+  await expect(page).toHaveURL(/\/$/);
+  await button.click();
+  await expect(page).toHaveURL(/#kraken$/);
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+});

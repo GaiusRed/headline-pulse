@@ -11,10 +11,15 @@
   <nav aria-label="Display">
     <strong><svg viewBox="0 0 32 24" aria-hidden="true"><path d="M1 12h7l4-9 5 18 5-14 3 5h6"/></svg>Headline Pulse</strong>
     <div role="status"><button id="status" aria-haspopup="dialog"></button></div>
+    <div id="views"></div>
     <label>
       <select id="view" aria-label="View"></select>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
     </label>
+    <button id="sort">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12M3 12h8M3 18h4M18 5v14m-4-4 4 4 4-4"/></svg>
+      <span></span>
+    </button>
     <button id="pause" aria-label="Pause" title="Pause">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
     </button>
@@ -43,6 +48,26 @@
     </div>
     <small id="shuffle-help">0 keeps the current view.</small>
     <p id="shuffle-error" role="alert"></p>
+    <label class="interval">Motion
+      <select id="motion">
+        <option value="still">Still</option>
+        <option value="subtle">Subtle</option>
+        <option value="normal">Normal</option>
+        <option value="cinematic">Cinematic</option>
+      </select>
+    </label>
+    <label class="interval">Ambient frame rate
+      <select id="fps">
+        <option value="15">15 fps</option>
+        <option value="30">30 fps</option>
+        <option value="60">60 fps</option>
+      </select>
+    </label>
+    <label class="interval">Decorative photos
+      <input type="checkbox" id="photos" aria-describedby="photo-privacy">
+    </label>
+    <p id="photo-privacy"><small>Cutout and Pinboard load photos from publishers and Lorem Picsum.
+      These hosts can see your IP address. Turn photos off to prevent these requests.</small></p>
     <form id="add">
       <label for="url">Feed URL</label>
       <div>

@@ -1,4 +1,15 @@
-export const views = ['Pulse', 'Tapestry', 'Exchange', 'River', 'Constellation', 'Broadsheet'].map(label => {
+const icons = {
+  geode: 'M2 6 9 2 18 5 22 16 13 22 3 18Z M9 2 8 12 3 18 M8 12 16 14 18 5 M16 14 13 22',
+  cutout: 'M2 19 8 4l6 15 M4 14h8 M15 4h7 M18 4v15',
+  pinboard: 'M4 6 19 3 22 18 7 21Z M11 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M10 13 17 12',
+  warp: 'M1 1 8 8 M16 8 23 1 M16 16 23 23 M1 23 8 16 M8 8H16V16H8Z',
+  blueprint: 'M3 3H21V21H3Z M9 3V13H3 M9 8H16 M15 21V14H21',
+  neon: 'M2 20V9H8V20 M8 13H15V20 M15 20V4H22V20 M18 8H19 M18 12H19',
+  pulse: 'M1 12h5l3-9 5 18 3-9h6',
+  kraken: 'M7 12C1 -1 23 -1 17 12 M8 11Q6 18 2 15 M10 12Q10 22 5 20 M14 12Q14 22 19 20 M16 11Q18 18 22 15 M9 9h1 M14 9h1',
+};
+
+export const views = ['Geode', 'Cutout', 'Pinboard', 'Warp', 'Blueprint', 'Neon', 'Pulse', 'Kraken'].map(label => {
   const id = label.toLowerCase();
   let retry = 0;
   async function load() {
@@ -10,14 +21,14 @@ export const views = ['Pulse', 'Tapestry', 'Exchange', 'River', 'Constellation',
       throw error;
     }
   }
-  return { id, label, load };
+  return { id, label, icon: icons[id], load };
 });
 
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
 let motionSupported = !!Element.prototype.animate;
 
-export function transition(main, next) {
+export function transition(main, next, motion = 'normal') {
   if (!motionSupported || reduced.matches || !window.anime?.animate) {
     main.replaceWith(next);
     return;
@@ -27,6 +38,11 @@ export function transition(main, next) {
   layer.inert = true;
   layer.ariaHidden = 'true';
   layer.style.top = main.getBoundingClientRect().top + 'px';
+  layer.style.height = main.offsetHeight + 'px';
+  if (motion !== 'subtle') {
+    if (main.matches('.blueprint') && next.matches('.neon')) layer.dataset.motif = 'tube';
+    if (main.matches('.warp') && next.matches('.kraken')) layer.dataset.motif = 'plankton';
+  }
   const before = new Map();
   for (const link of main.querySelectorAll('a')) {
     before.set(link.href, link.firstChild.getBoundingClientRect());
@@ -34,14 +50,29 @@ export function transition(main, next) {
   }
   layer.append(...main.children);
   main.replaceWith(next, layer);
-  const timing = { duration: 450, easing: 'ease-in-out' };
+  const timing = { duration: motion === 'subtle' ? 180 : 450, easing: 'ease-in-out' };
   const motions = [];
   function destroy() {
     layer.remove();
     for (const motion of motions) motion.cancel();
   }
   try {
+    if (layer.dataset.motif) {
+      const tube = layer.dataset.motif === 'tube';
+      for (const rect of before.values()) {
+        if (rect.bottom < 0 || rect.top > innerHeight) continue;
+        const mark = document.createElement('i');
+        mark.className = 'bridge';
+        mark.style.left = rect.left + 'px';
+        mark.style.top = rect.top + 'px';
+        if (tube) mark.style.width = rect.width + 'px';
+        layer.append(mark);
+        motions.push(mark.animate(tube ? { scale: ['0 1', '1 1'] } :
+          { translate: ['0 0', '10px -28px'], scale: [0.5, 2] }, timing));
+      }
+    }
     for (const link of next.querySelectorAll('a')) {
+      if (motion === 'subtle') break;
       const prior = before.get(link.href);
       if (!prior) continue;
       const rect = link.firstChild.getBoundingClientRect();
@@ -77,105 +108,8 @@ export function article(story, link = document.createElement('a')) {
   }
   if (link.ariaDescription !== story.publisher) {
     link.ariaDescription = story.publisher;
-    link.querySelector('.publisher').textContent = story.publisher;
+    link.querySelector('.publisher').textContent = story.feedUrl === 'https://news.ycombinator.com/' ?
+      story.publisher.replace(/ via Hacker News$/, '') : story.publisher;
   }
   return link;
-}
-
-export function sections(container, id, layout) {
-  container.className = id;
-  container.replaceChildren();
-  const states = new Map();
-  let paused = false;
-  let pending;
-  let hovered;
-  const animations = () => container.getAnimations?.({ subtree: true }) ?? [];
-
-  function update(groups) {
-    for (const [url, state] of states) {
-      if (groups.some(group => group.url === url)) continue;
-      state.cleanup?.();
-      state.section.remove();
-      states.delete(url);
-    }
-    const held = new Set([hovered, container.querySelector('a:focus-visible')?.closest('section')]);
-    const reserved = new Set();
-    pending = null;
-    for (const { section, stories } of states.values()) {
-      if (!held.has(section)) continue;
-      pending = groups;
-      for (const story of stories) reserved.add(story.url);
-    }
-
-    for (const group of groups) {
-      if (!states.has(group.url)) {
-        const section = document.createElement('section');
-        const list = document.createElement('div');
-        list.className = 'stories';
-        section.append(document.createElement('h2'), list);
-        container.append(section);
-        states.set(group.url, { section, list, stories: [] });
-      }
-      const state = states.get(group.url);
-      const { section, list, stories: previous } = state;
-      if (held.has(section)) continue;
-      const stories = group.stories.filter(story => !reserved.has(story.url));
-      section.firstChild.textContent = group.heading;
-      const changed = stories.length !== previous.length || stories.some((s, i) => s.url !== previous[i].url);
-      const animate = !paused && !reduced.matches && previous.length > 0 && motionSupported;
-      if (changed) {
-        state.cleanup?.();
-        state.cleanup = null;
-      }
-      const old = new Map([...list.querySelectorAll('a')].map(a => [a.href, a]));
-      const before = new Map();
-      if (animate && changed) {
-        for (const [url, link] of old) before.set(url, link.getBoundingClientRect());
-      }
-      const links = stories.map(story => article(story, old.get(story.url)));
-      const arrivals = links.filter(link => !old.has(link.href));
-      if (changed) list.replaceChildren(...links);
-      const cleanup = layout({ list, links, stories, previous, animate, changed, arrivals, before, old });
-      if (cleanup) state.cleanup = cleanup;
-      state.stories = stories;
-    }
-  }
-
-  function flush() {
-    if (!paused && pending) update(pending);
-  }
-  function pointer(event) {
-    if (event.pointerType !== 'mouse') return;
-    const target = event.type === 'pointerout' ? event.relatedTarget : event.target;
-    hovered = target?.closest?.('a')?.closest('section');
-    flush();
-    document.dispatchEvent(new Event('readingchange'));
-  }
-  function blur() { queueMicrotask(flush); }
-  container.addEventListener('pointerover', pointer);
-  container.addEventListener('pointerout', pointer);
-  container.addEventListener('focusout', blur);
-  return {
-    update,
-    get reading() { return !!hovered || !!container.querySelector('a:focus-visible'); },
-    pause() {
-      paused = true;
-      animations().forEach(animation => animation.pause());
-    },
-    resume() {
-      paused = false;
-      animations().forEach(animation => animation.play());
-      flush();
-    },
-    destroy() {
-      pending = null;
-      container.removeEventListener('pointerover', pointer);
-      container.removeEventListener('pointerout', pointer);
-      container.removeEventListener('focusout', blur);
-      animations().forEach(animation => animation.cancel());
-      for (const state of states.values()) state.cleanup?.();
-      container.className = '';
-      container.replaceChildren();
-    },
-  };
 }
