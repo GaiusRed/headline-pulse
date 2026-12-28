@@ -182,3 +182,33 @@ test('legacy Spotlight preferences retain sources, proxy choices and interval', 
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse'))))
     .toMatchObject({ ...saved, view: 'pulse', interval: 15000 });
 });
+
+test('shuffle accepts whole seconds independently of polling and retains the last valid value', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('headline-pulse',
+    JSON.stringify({ sources: [], shuffleSeconds: '10' })));
+  await start(page);
+  await settings(page, 0);
+  const input = page.getByLabel('Randomize view every', { exact: true });
+  await expect(input).toHaveValue('0');
+  await expect(page.getByText('seconds', { exact: true })).toBeVisible();
+  await expect(page.getByText('0 keeps the current view.', { exact: true })).toBeVisible();
+  await input.fill('10');
+  await input.press('Tab');
+  await input.fill('');
+  await input.pressSequentially('1.5');
+  await input.press('Tab');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse')).shuffleSeconds)).toBe(10);
+  for (const invalid of ['', '1.5', '-1', 'abc']) {
+    await input.fill(invalid);
+    await expect(page.getByText(/whole number/)).toBeVisible();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse'))))
+      .toMatchObject({ interval: 5000, shuffleSeconds: 10 });
+  }
+  await page.keyboard.press('Escape');
+  await settings(page, 0);
+  await expect(input).toHaveValue('10');
+  await input.fill('0');
+  await input.press('Tab');
+  await expect(page.getByText(/whole number/)).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse')).shuffleSeconds)).toBe(0);
+});

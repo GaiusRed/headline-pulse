@@ -37,6 +37,12 @@
         <option value="60000">60 seconds</option>
       </select>
     </label>
+    <div class="interval">
+      <label for="shuffle">Randomize view every</label>
+      <span><input id="shuffle" inputmode="numeric" size="5" aria-describedby="seconds shuffle-help shuffle-error"> <span id="seconds">seconds</span></span>
+    </div>
+    <small id="shuffle-help">0 keeps the current view.</small>
+    <p id="shuffle-error" role="alert"></p>
     <form id="add">
       <label for="url">Feed URL</label>
       <div>

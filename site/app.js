@@ -1,10 +1,13 @@
 import { defaults, readFeed, sourceFor } from './feeds.js';
 import { rankFeeds } from './ranking.js';
+import { countdown, round } from './shuffle.js';
 import { views, sections, transition } from './visualizations/index.js';
 
 const dialog = document.querySelector('dialog');
 const warning = document.querySelector('#warning');
 const intervalPicker = document.querySelector('#interval');
+const shuffle = document.querySelector('#shuffle');
+const shuffleError = document.querySelector('#shuffle-error');
 const input = document.querySelector('#url');
 const preview = document.querySelector('#preview');
 const proxyInput = document.querySelector('#proxy');
@@ -42,6 +45,7 @@ if (template && Array.isArray(saved.proxied)) {
   for (const source of sources) source.proxied = !source.api && saved.proxied.includes(source.url);
 }
 let interval = [5000, 15000, 30000, 60000].includes(saved.interval) ? saved.interval : 5000;
+let shuffleSeconds = Number.isSafeInteger(saved.shuffleSeconds) && saved.shuffleSeconds > 0 ? saved.shuffleSeconds : 0;
 let view = views.find(item => item.id === saved.view)?.id ?? views[0].id;
 let paused = false;
 
@@ -52,7 +56,7 @@ function activeSource(source) {
 function saveSettings() {
   try {
     localStorage.setItem('headline-pulse', JSON.stringify({
-      sources: sources.map(source => source.url), interval, view,
+      sources: sources.map(source => source.url), interval, view, shuffleSeconds,
       template, proxied: sources.filter(source => source.proxied).map(source => source.url),
     }));
     warning.textContent = '';
@@ -133,10 +137,32 @@ function showSources() {
 }
 
 status.onclick = document.querySelector('#settings').onclick = () => {
+  shuffle.value = shuffleSeconds;
+  shuffleError.textContent = '';
+  shuffle.removeAttribute('aria-invalid');
   proxyInput.value = template;
   proxyError.textContent = '';
   showSources();
   dialog.showModal();
+  syncShuffle();
+};
+dialog.onclose = () => syncShuffle();
+shuffle.oninput = () => {
+  if (!/^\d+$/.test(shuffle.value) || !Number.isSafeInteger(Number(shuffle.value))) {
+    shuffleError.textContent = 'Enter a whole number of seconds, 0 or more.';
+    shuffle.setAttribute('aria-invalid', 'true');
+    return;
+  }
+  shuffle.removeAttribute('aria-invalid');
+  shuffleError.textContent = '';
+};
+shuffle.onchange = () => {
+  if (shuffleError.textContent) return;
+  const seconds = Number(shuffle.value);
+  if (shuffleSeconds === seconds) return;
+  shuffleSeconds = seconds;
+  syncShuffle(true);
+  saveSettings();
 };
 document.querySelector('#close').onclick = () => dialog.close();
 document.querySelector('#save-proxy').onclick = () => {
@@ -268,6 +294,28 @@ function render() {
 let active;
 let handoff;
 let viewError = '';
+let queue;
+let switching = false;
+let autoLoading = false;
+const countdownForView = countdown(() => {
+  if (queue[0] === active) queue.shift();
+  if (!queue.length) queue = round(views, active, false);
+  switchView(queue[0], true);
+});
+
+function syncShuffle(reset = false) {
+  const held = !shuffleSeconds || paused || document.hidden || dialog.open || scrolling ||
+    instance?.reading || main.contains(document.activeElement);
+  if (held && autoLoading) {
+    selection++;
+    switching = autoLoading = false;
+  }
+  countdownForView(held || switching, reset ? shuffleSeconds : undefined);
+}
+
+for (const event of ['readingchange', 'visibilitychange', 'focusin', 'focusout']) {
+  document.addEventListener(event, () => syncShuffle());
+}
 
 function settle() {
   if (!handoff) return;
@@ -278,14 +326,40 @@ function settle() {
 
 async function switchView(id, automatic = false) {
   const ticket = ++selection;
+  switching = true;
+  autoLoading = automatic;
+  syncShuffle();
   settle();
-  if (id === active) return;
+  try {
+    await showView(id, automatic, ticket);
+  } finally {
+    if (ticket === selection) {
+      switching = autoLoading = false;
+      if (automatic) queue.shift();
+      else queue = round(views, active ?? view, true);
+      syncShuffle(true);
+    }
+  }
+}
+
+function saveView(id) {
+  if (view === id) return;
+  view = id;
+  saveSettings();
+}
+
+async function showView(id, automatic, ticket) {
+  if (id === active) {
+    if (!automatic) saveView(id);
+    return;
+  }
   const destination = views.find(item => item.id === id);
   const next = document.createElement('main');
   let incoming;
   try {
     const module = await destination.load();
     if (ticket !== selection) return;
+    autoLoading = false;
     incoming = module.mount(next);
     incoming.update(displayed);
     if (paused) incoming.pause();
@@ -311,10 +385,7 @@ async function switchView(id, automatic = false) {
   active = picker.value = id;
   viewError = '';
   updateStatus();
-  if (!automatic && view !== id) {
-    view = id;
-    saveSettings();
-  }
+  if (!automatic) saveView(id);
   if (handoff) {
     await handoff.finished.catch(() => {});
     if (ticket === selection) settle();
@@ -327,6 +398,7 @@ picker.onchange = () => switchView(picker.value);
 
 pause.onclick = () => {
   paused = !paused;
+  syncShuffle();
   pause.ariaLabel = pause.title = paused ? 'Resume' : 'Pause';
   pause.querySelector('path').setAttribute('d', paused ? 'M6 4l13 8-13 8Z' : 'M8 5v14M16 5v14');
   if (paused) {
