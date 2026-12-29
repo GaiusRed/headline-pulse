@@ -79,6 +79,7 @@ export function createMotion(container, reading) {
     events();
     scene.draw(ctx, seconds, {
       quality, top, bottom, motion, event, eventTime: event ? seconds - started : 0,
+      accent: motion === 'still' || quality < .5 || seconds < busyUntil ? 0 : 1 + Math.floor(seconds / 2) % 8,
       elapsed: seconds - mountedAt,
     });
     ctx.restore();
@@ -144,6 +145,7 @@ export function createMotion(container, reading) {
       busyUntil = seconds + 3;
     }
     configure(model, true);
+    if (paused) draw();
     arrival?.revert();
     arrival = null;
     if (motion !== 'still' && !paused && !document.hidden && model.arrivals.size) {

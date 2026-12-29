@@ -91,3 +91,86 @@ test('new walls get a temporary drafting trace while occupants keep moving', asy
   await page.clock.fastForward(1000);
   expect((await frame()).snapshot === after.snapshot).toBe(false);
 });
+
+test('revision clouds preserve floor area', async ({ page }) => {
+  await page.setViewportSize({ width: 1540, height: 1302 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const data = denseModel();
+  data.stories[0].title += ' UNIQUE';
+  await mountView(page, 'blueprint', data);
+  const plan = () => page.evaluate(() => {
+    const ctx = document.querySelector('canvas').getContext('2d');
+    const rooms = [...document.querySelectorAll('.floor')].map(floor => DOMRect.fromRect(floor.getBBox()).toJSON());
+    const clouds = rooms.filter(({ x, y, width, height }) => {
+      const pixels = ctx.getImageData(x, y, width, height).data;
+      let orange = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] > 220 && pixels[i + 1] > 90 && pixels[i + 2] < 120 && pixels[i + 3] > 100) orange++;
+      }
+      return orange > width + height;
+    });
+    return { rooms, count: clouds.length };
+  });
+  const before = await plan();
+  expect(before.count).toBe(0);
+  await page.evaluate(() => { instance.pause(); instance.highlight(['unique']); });
+  expect((await plan()).count).toBe(1);
+  await page.evaluate(() => instance.highlight(['e', 'a', 'i', 'o', 'u']));
+  const after = await plan();
+  expect(after.rooms).toEqual(before.rooms);
+  expect(after.count).toBe(80);
+  await page.evaluate(() => instance.highlight([]));
+  expect((await plan()).count).toBe(0);
+});
+
+test('all five plans fit both monitors with a stable building for each lead', async ({ page }) => {
+  await mountView(page, 'blueprint', { ...denseModel(), motion: 'still' });
+  for (const [width, height] of [[1540, 1302], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    const buildings = await page.evaluate(() => {
+      const result = [];
+      for (let i = 0; i < 5; i++) {
+        const stories = structuredClone(model.stories);
+        stories[0].url += i;
+        instance.update({ ...model, stories });
+        result.push(document.querySelector('svg').textContent.match(/OFFICE|HOSPITAL|HOTEL|LAB|MUSEUM/)?.[0]);
+        if (document.documentElement.scrollHeight > innerHeight) return [];
+      }
+      return result;
+    });
+    expect(new Set(buildings).size).toBe(5);
+  }
+});
+
+test('occupants meet, queue at a lift and climb the stairs clear of links', async ({ page }) => {
+  await page.setViewportSize({ width: 1540, height: 1302 });
+  await page.clock.install({ time: new Date('2026-12-28T12:00Z') });
+  await page.clock.pauseAt(new Date('2026-12-28T12:01Z'));
+  await page.addInitScript(() => { Math.random = () => 0; });
+  await mountView(page, 'blueprint');
+  for (const event of ['meeting', 'lift', 'stairs']) {
+    await page.evaluate(event => { Math.random = () => event === 'meeting' ? 0 : .99; }, event);
+    await page.clock.fastForward(101000);
+    await page.clock.fastForward(2500);
+    const visible = await page.evaluate(event => {
+      const ctx = document.querySelector('canvas').getContext('2d');
+      const spine = document.querySelector('.spine').getBBox().x;
+      const floor = document.querySelector('.floor').getBBox();
+      const aisle = document.querySelector('polyline').points[1].y;
+      const service = [...document.querySelectorAll('svg g')].filter(g =>
+        Math.abs(g.transform.baseVal[0].matrix.e - spine - 16) < .1);
+      const lit = (x, y) => ctx.getImageData(x, y, 1, 1).data[3] > 200;
+      const offset = ctx.canvas.getBoundingClientRect().top;
+      for (const link of document.querySelectorAll('main a')) {
+        const box = link.getBoundingClientRect();
+        const pixels = ctx.getImageData(box.left, box.top - offset, box.width, box.height).data;
+        for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 200) return false;
+      }
+      const meeting = floor.x + (spine - 13 - floor.x) * .76;
+      if (event === 'meeting') return lit(meeting - 5, aisle) && lit(meeting + 5, aisle);
+      if (event === 'lift') return [10, 2, -6].every(dx => lit(spine + dx, service[1].transform.baseVal[0].matrix.f + 12));
+      return lit(spine + 28, service[0].transform.baseVal[0].matrix.f + 25);
+    }, event);
+    expect(visible, event).toBe(true);
+  }
+});

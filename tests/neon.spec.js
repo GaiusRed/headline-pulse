@@ -91,15 +91,17 @@ test('the glow travels inward only on a new sign', async ({ page }) => {
   expect(radii.map(r => r[1])).toEqual([0, 0, 0]);
 });
 
-test('cyan arrival keeps the title and publisher readable during the sweep', async ({ page }) => {
+test('marquee bulbs leave letters readable', async ({ page }) => {
   await freeze(page);
   const data = denseModel();
   data.stories.length = 2;
   data.stories[0].feedIndex = 1;
   data.arrivals = [data.stories[0].url];
+  data.highlights = ['star'];
+  await page.addInitScript(() => Math.random = () => 0);
   await mountView(page, 'neon', data);
-  await page.clock.fastForward(160);
-  const contrast = await page.locator('a.arrival').evaluate(a => {
+  await page.evaluate(() => Math.random = () => .4);
+  const contrast = () => page.locator('a.arrival').evaluate(a => {
     const ctx = document.querySelector('canvas').getContext('2d');
     const rgb = color => color.match(/\d+/g).map(Number);
     const luminance = channels => {
@@ -117,5 +119,40 @@ test('cyan arrival keeps the title and publisher readable during the sweep', asy
     }
     return minimum;
   });
-  expect(contrast).toBeGreaterThanOrEqual(4.5);
+  const samples = [];
+  for (const ms of [50, 110, 400, 41000, 1000, 2000]) {
+    await page.clock.fastForward(ms);
+    samples.push(await contrast());
+  }
+  const minimumContrast = Math.min(...samples);
+  expect(minimumContrast).toBeGreaterThanOrEqual(4.5);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('main')).toHaveAttribute('data-motion', 'still');
+  const bulbs = () => page.locator('main canvas').evaluate(canvas => {
+    const pixels = canvas.getContext('2d').getImageData(0, 0, 400, 20).data;
+    let lit = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 240 && pixels[i + 1] > 210 && pixels[i + 2] < 220 && pixels[i + 3] > 200) lit++;
+    }
+    return lit;
+  });
+  expect(await bulbs()).toBeGreaterThan(50);
+  await page.evaluate(() => instance.highlight([]));
+  expect(await bulbs()).toBe(0);
+});
+
+test('a landmark survives layout changes between street events', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-28T12:00Z') });
+  await page.clock.pauseAt(new Date('2026-12-28T12:01Z'));
+  await page.addInitScript(() => { Math.random = () => 0; });
+  await mountView(page, 'neon');
+  await page.clock.fastForward(41000);
+  await page.clock.fastForward(7000);
+  expect(await page.evaluate(() => {
+    const canvas = document.querySelector('main canvas');
+    const before = canvas.toDataURL();
+    window.dispatchEvent(new Event('resize'));
+    return canvas.toDataURL() === before;
+  })).toBe(true);
 });

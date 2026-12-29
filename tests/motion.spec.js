@@ -9,7 +9,7 @@ async function scene(page) {
     const { mountSurface } = await import('/visualizations/surface.js');
     window.samples = [];
     window.instance = mountSurface(document.querySelector('main'), ({ stories }) => ({
-      boxes: [{ url: stories[0].url, x: 0, y: 0, width: 300, height: 70 }],
+      boxes: stories.map(({ url }, i) => ({ url, x: 0, y: i * 70, width: 300, height: 70 })),
       height: 9000, events: ['rain', 'fog'],
       draw(ctx, t, frame) {
         samples.push({ ...frame, t, height: ctx.canvas.height });
@@ -27,7 +27,7 @@ async function draws(page, ms = 1000) {
 
 test('live caps apply during a hold and pause outlives visibility changes', async ({ page }) => {
   await scene(page);
-  await page.locator('a').focus();
+  await page.locator('a').first().focus();
   for (const fps of [15, 30, 60]) {
     await page.evaluate(fps => instance.update({ ...model, fps }), fps);
     expect(Math.abs(await draws(page) - fps)).toBeLessThanOrEqual(1);
@@ -71,7 +71,7 @@ test('a blocked CDN draws one still with readable links', async ({ page }) => {
   await scene(page);
   expect(await page.evaluate(() => samples.map(s => s.motion))).toEqual(['still']);
   expect(await draws(page)).toBe(0);
-  await expect(page.getByRole('link')).toBeVisible();
+  await expect(page.locator('a:visible')).toHaveCount(80);
 });
 
 test('slow frames reduce resolution before stopping ambient work', async ({ page }) => {
@@ -102,4 +102,49 @@ test('a late CDN load starts the scene and reduction cancels arrival cues', asyn
   expect(await offset()).not.toBe('');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect.poll(offset).toBe('');
+});
+
+test('80 matches share one frame loop and a bounded accent', async ({ page }) => {
+  await scene(page);
+  await page.evaluate(() => {
+    const frames = new Set();
+    const request = window.requestAnimationFrame;
+    const cancel = window.cancelAnimationFrame;
+    window.requestAnimationFrame = callback => {
+      const id = request(t => { frames.delete(id); callback(t); });
+      frames.add(id);
+      return id;
+    };
+    window.cancelAnimationFrame = id => { frames.delete(id); cancel(id); };
+    window.frameCount = () => frames.size;
+    window.timerCount = 0;
+    const schedule = window.setTimeout;
+    window.setTimeout = (...args) => { timerCount++; return schedule(...args); };
+  });
+  const sample = async highlights => {
+    await page.evaluate(highlights => instance.update({ ...model, highlights }), highlights);
+    await page.clock.runFor(500);
+    return page.evaluate(() => ({ frames: frameCount(), timers: timerCount }));
+  };
+  const one = await sample(['newborn']);
+  const all = await sample(['a', 'e', 'i', 'o', 'u']);
+  await expect(page.locator('main a[data-highlighted]')).toHaveCount(80);
+  expect(all).toEqual(one);
+  expect(all.frames).toBe(1);
+  expect(await page.evaluate(() => samples.at(-1).accent)).toBeGreaterThanOrEqual(0);
+  await page.evaluate(() => instance.destroy());
+  expect(await page.evaluate(() => frameCount())).toBe(0);
+});
+
+test('paused layout changes repaint highlights without starting the clock', async ({ page }) => {
+  await scene(page);
+  const frames = await page.evaluate(() => {
+    instance.pause();
+    instance.highlight(['e']);
+    samples.length = 0;
+    instance.update({ ...model, highlights: ['e'], density: 'dense' });
+    return samples.length;
+  });
+  expect(frames).toBe(1);
+  expect(await draws(page)).toBe(0);
 });

@@ -94,6 +94,12 @@ test('direct defaults refresh and shuffle through all eight views without losing
   // Wait until the refresh has cleared its request timeouts.
   const activeTimers = () => page.evaluate(() => window.timerCount());
   await expect.poll(activeTimers).toBe(2);
+  await page.fill('#highlight', 'e');
+  await page.press('#highlight', 'Enter');
+  const highlighted = () => page.locator('main a[data-highlighted] mark').evaluateAll(
+    marks => [...new Set(marks.map(mark => mark.closest('a').href))].sort());
+  const matches = await highlighted();
+  expect(matches.length).toBeGreaterThan(0);
   await page.fill('#shuffle', '3');
   await page.locator('#close').click();
   await page.mouse.move(1, 1);
@@ -110,6 +116,7 @@ test('direct defaults refresh and shuffle through all eight views without losing
     seen.push(id);
     expect(modules().sort()).toEqual([...seen].sort());
     expect(await articles()).toEqual(expected);
+    expect(await highlighted()).toEqual(matches);
     // Polling, ranking and the next shuffle turn.
     await expect.poll(activeTimers).toBe(3);
   }

@@ -108,3 +108,75 @@ test('burst ink darkens the water once and dissipates without replay on a fresh 
   await page.clock.fastForward(1500);
   expect(bloom).toBeGreaterThan(await water() + 100000);
 });
+
+test('pearls stay separate from burst and gaze', async ({ page }) => {
+  await page.setViewportSize(desktop);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mountView(page, 'kraken');
+  const capture = () => page.evaluate(() => {
+    const ctx = document.querySelector('canvas').getContext('2d');
+    const light = (x, y, w, h) => ctx.getImageData(x, y, w, h).data.reduce((sum, value) => sum + value, 0);
+    const first = document.links[0];
+    return {
+      armAssignments: [...document.links].map(a => [a.href, a.offsetLeft, a.offsetTop]),
+      pearl: light(first.offsetLeft, first.offsetTop + first.offsetHeight - 8, first.offsetWidth, 34),
+      gaze: light(860, 460, 200, 100),
+      water: light(575, 465, 100, 80),
+    };
+  });
+  const before = await capture();
+  await page.evaluate(() => instance.highlight(['galaxy']));
+  const after = await capture();
+  expect(after.armAssignments).toEqual(before.armAssignments);
+  expect(after.pearl).toBeGreaterThan(before.pearl);
+  expect(after.gaze).toEqual(before.gaze);
+  expect(after.water).toEqual(before.water);
+  await page.locator('main a').first().focus();
+  expect((await capture()).gaze).not.toEqual(before.gaze);
+  await page.locator('main a').first().blur();
+  await page.evaluate(() => instance.highlight([]));
+  expect(await capture()).toEqual(before);
+});
+
+test('the ocean descends, freezes while hidden and returns to sunlight', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-29T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-12-29T00:01:00Z'));
+  await mountView(page, 'kraken');
+  const surface = () => page.locator('canvas').evaluate(canvas => {
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, 8).data;
+    return pixels.reduce((sum, value, i) => sum + (i % 4 === 1 ? value : 0), 0) * 4 / pixels.length;
+  });
+  const hide = hidden => page.evaluate(hidden => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  const sun = await surface();
+  await page.clock.fastForward(60000);
+  const twilight = await surface();
+  await page.clock.fastForward(60000);
+  const abyss = await surface();
+  expect(sun).toBeGreaterThan(twilight + 15);
+  expect(twilight).toBeGreaterThan(abyss + 15);
+  await hide(true);
+  await page.clock.fastForward(120000);
+  await hide(false);
+  expect(await surface()).toEqual(abyss);
+  await page.clock.fastForward(120000);
+  expect(await surface()).toBeGreaterThan(sun - 10);
+});
+
+test('a whale keeps its silhouette when the dive crosses into midnight', async ({ page }) => {
+  await page.setViewportSize(desktop);
+  await page.clock.install({ time: new Date('2026-12-29T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-12-29T00:01:00Z'));
+  // Schedule a school just before the 60-second boundary.
+  await page.addInitScript(() => { Math.random = () => .31; });
+  await mountView(page, 'kraken');
+  await page.clock.fastForward(59000);
+  await page.clock.fastForward(3000);
+  const bodyGreen = await page.locator('canvas').evaluate(canvas => {
+    const ctx = canvas.getContext('2d');
+    return ctx.getImageData(canvas.width / 2, Math.round(canvas.height * .17), 1, 1).data[1];
+  });
+  expect(bodyGreen).toBeLessThan(45);
+});

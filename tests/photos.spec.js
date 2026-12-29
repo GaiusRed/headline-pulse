@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.js';
+import { test, expect, dense } from './fixtures.js';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
 const image = { body: png, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' } };
@@ -121,4 +121,45 @@ test('hidden, disabled and detached slots make no requests', async ({ page }) =>
   });
   await expect(page.locator('div')).toBeHidden();
   expect(requests).toEqual([]);
+});
+
+test('term edits preserve links, selection and photos during a delayed view import', async ({ page }) => {
+  await dense(page);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/');
+  await expect(page.locator('main.geode a')).toHaveCount(80);
+  await page.locator('#pause').click();
+  const requests = [];
+  page.on('request', request => requests.push(request.url()));
+  const photos = [];
+  await page.route('https://picsum.photos/**', route => { photos.push(route); });
+  await page.click('#views button[value=cutout]');
+  const links = page.locator('main.cutout a');
+  await expect(links).toHaveCount(80);
+  const count = await page.locator('main .print').count();
+  expect(count).toBeGreaterThan(0);
+  await expect.poll(() => photos.length).toBe(count);
+  let pending;
+  await page.route('**/warp.js', route => { pending = route; });
+  await page.click('#views button[value=warp]');
+  await expect.poll(() => !!pending).toBe(true);
+  await page.click('#settings');
+  const snapshot = async () => ({
+    urls: await links.evaluateAll(as => as.map(a => a.href)),
+    boxes: await links.evaluateAll(as => as.map(a => [a.getBoundingClientRect().toJSON(), a.dataset.rank,
+      a.dataset.power, a.classList.contains('arrival')])),
+    requests: [...requests],
+  });
+  const before = await snapshot();
+  await page.fill('#highlight', 'e');
+  await page.press('#highlight', 'Enter');
+  expect(await page.locator('main a[data-highlighted]').count()).toBe(80);
+  await Promise.all(photos.map(route => route.fulfill(image)));
+  await expect(page.locator('main .print img')).toHaveCount(count);
+  const after = await snapshot();
+  expect(after.urls).toEqual(before.urls);
+  expect(after.boxes).toEqual(before.boxes);
+  expect(after.requests).toEqual(before.requests);
+  await pending.continue();
+  await expect(page.locator('main.warp a[data-highlighted]')).toHaveCount(80);
 });

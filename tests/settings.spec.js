@@ -62,7 +62,7 @@ test('remove and add Hacker News', { tag: '@phone' }, async ({ page, context }) 
   expect(requests).not.toContain(algolia);
   await settings(page, 7);
   await page.getByLabel('Feed URL').fill('news.ycombinator.com');
-  await expect(page.locator('form')).toContainText('Hacker News · Front page (API)');
+  await expect(page.locator('#add')).toContainText('Hacker News · Front page (API)');
   await page.getByRole('button', { name: 'Add feed' }).click();
   await expect(page.getByText('8 active')).toBeVisible();
   await add(page, 'https://news.ycombinator.com/rss');
@@ -143,7 +143,7 @@ test('preserve empty selection and refresh interval across reload', async ({ pag
   await settings(page, 0);
   await expect(page.getByLabel('Refresh interval').locator(':checked')).toHaveText('30 seconds');
   await add(page, 'http://example.org/feed');
-  await expect(page.locator('form')).toContainText('HTTPS');
+  await expect(page.locator('#add')).toContainText('HTTPS');
   expect(requests).toHaveLength(0);
   await add(page, rappler);
   await expect(page.locator('#sources').getByText('Rappler Philippines')).toBeVisible();
@@ -153,6 +153,42 @@ test('preserve empty selection and refresh interval across reload', async ({ pag
   await expect.poll(() => requests.length).toBe(2);
 });
 
+test('highlight and density settings survive reload', async ({ page }) => {
+  await start(page);
+  await settings(page, 8);
+  const input = page.getByLabel('Highlights');
+  const density = page.getByLabel('Density');
+  await expect(density).toHaveValue('auto');
+  for (const value of ['   ', ' Casino ', 'casino']) {
+    await input.fill(value);
+    await input.press('Enter');
+  }
+  await input.fill('<b>AI</b>');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const remove = page.getByRole('button', { name: 'Remove <b>AI</b> highlight' });
+  await expect(remove).toContainText('<b>AI</b>');
+  await remove.click();
+  await expect(input).toBeFocused();
+  await density.selectOption('dense');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse')));
+  expect(saved).toMatchObject({ highlights: ['Casino'], density: 'dense' });
+  await page.reload();
+  await settings(page, 8);
+  await expect(density).toHaveValue('dense');
+  await page.getByRole('button', { name: 'Remove Casino highlight' }).click();
+  await expect(input).toBeFocused();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse')).highlights)).toEqual([]);
+});
+
+test('corrupt density preserves valid highlights and sources', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('headline-pulse',
+    JSON.stringify({ sources: [], density: 'wrong', highlights: [7, ' AI ', 'ai'] })));
+  await start(page);
+  await settings(page, 0);
+  await expect(page.getByLabel('Density')).toHaveValue('auto');
+  await expect(page.getByRole('button', { name: 'Remove AI highlight', exact: true })).toHaveCount(1);
+});
+
 test('corrupt preferences and denied writes leave settings usable', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('headline-pulse', '{broken');
@@ -160,6 +196,11 @@ test('corrupt preferences and denied writes leave settings usable', async ({ pag
   });
   await start(page);
   await settings(page, 8);
+  await page.getByLabel('Density').selectOption('comfortable');
+  await page.getByLabel('Highlights').fill('Tech');
+  await page.getByLabel('Highlights').press('Enter');
+  await expect(page.getByRole('button', { name: 'Remove Tech highlight' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toContainText(/this tab/i);
   await page.getByRole('button', { name: 'Remove ESPN' }).click();
   await expect(page.getByText('7 active')).toBeVisible();
   await expect(page.getByRole('dialog')).toContainText(/this tab/i);

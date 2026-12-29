@@ -1,8 +1,9 @@
 import { defaults, readFeed, sourceFor } from './feeds.js';
+import { matchRanges, normalizeTerms } from './highlights.js';
 import { rankFeeds, rankStories, orderStories } from './ranking.js';
 import { createActivity } from './activity.js';
 import { countdown, round } from './shuffle.js';
-import { views, article, transition } from './visualizations/index.js';
+import { views, article, applyHighlight, transition } from './visualizations/index.js';
 
 const dialog = document.querySelector('dialog');
 const warning = document.querySelector('#warning');
@@ -18,6 +19,9 @@ let main = document.querySelector('main');
 const status = document.querySelector('#status');
 const picker = document.querySelector('#view');
 const sortButton = document.querySelector('#sort');
+const density = document.querySelector('#density');
+const termInput = document.querySelector('#highlight');
+const termList = document.querySelector('#highlights');
 const motion = document.querySelector('#motion');
 const fps = document.querySelector('#fps');
 const photos = document.querySelector('#photos');
@@ -59,6 +63,8 @@ let sort = orders.includes(saved.sort) ? saved.sort : 'categorized';
 let pulseSort = saved.pulseSort === 'random' ? 'random' : 'weights';
 const randomKeys = { pulse: new Map(), shared: new Map() };
 const keysFor = id => id === 'pulse' ? randomKeys.pulse : randomKeys.shared;
+let highlights = normalizeTerms(saved.highlights);
+density.value = ['auto', 'comfortable', 'dense'].includes(saved.density) ? saved.density : 'auto';
 motion.value = ['still', 'subtle', 'normal', 'cinematic'].includes(saved.motion) ? saved.motion : 'normal';
 fps.value = [15, 30, 60].includes(saved.fps) ? saved.fps : 30;
 photos.checked = saved.photos !== false;
@@ -72,6 +78,7 @@ function saveSettings() {
   try {
     localStorage.setItem('headline-pulse', JSON.stringify({
       sources: sources.map(source => source.url), interval, view, shuffleSeconds,
+      highlights, density: density.value,
       sort, pulseSort, motion: motion.value, fps: Number(fps.value), photos: photos.checked,
       template, proxied: sources.filter(source => source.proxied).map(source => source.url),
     }));
@@ -218,6 +225,34 @@ intervalPicker.onchange = () => {
   saveSettings();
 };
 
+function showHighlights() {
+  termList.replaceChildren(...highlights.map(term => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = term + ' \u00d7';
+    button.setAttribute('aria-label', 'Remove ' + term + ' highlight');
+    button.onclick = () => changeHighlights(highlights.filter(value => value !== term));
+    return button;
+  }));
+}
+
+function changeHighlights(next) {
+  termInput.value = '';
+  termInput.focus();
+  if (next.length === highlights.length) return;
+  highlights = next;
+  showHighlights();
+  saveSettings();
+  if (instance) instance.highlight(highlights);
+  else render();
+}
+
+showHighlights();
+document.querySelector('#highlight-form').onsubmit = event => {
+  event.preventDefault();
+  changeHighlights(normalizeTerms([...highlights, termInput.value]));
+};
+
 input.oninput = () => {
   preview.textContent = '';
   try {
@@ -328,7 +363,8 @@ function model(id, arrivals = new Set()) {
   const snapshot = activity.snapshot(Date.now());
   if (!arrivals.size) snapshot.ink = false;
   return { stories, sort, arrivals, baseline, activity: snapshot, sampleActivity: () => activity.snapshot(Date.now()),
-    motion: motion.value,
+    history: id === 'pulse' ? activity.history() : undefined,
+    highlights, density: density.value, motion: motion.value,
     fps: Number(fps.value), photos: photos.checked };
 }
 
@@ -338,7 +374,11 @@ function render(arrivals) {
   else {
     const old = new Map([...main.querySelectorAll('a')].map(link => [link.href, link]));
     const focus = document.activeElement;
-    main.replaceChildren(...displayed.map(story => article(story, old.get(story.url))));
+    main.replaceChildren(...displayed.map(story => {
+      const link = article(story, old.get(story.url));
+      applyHighlight(link, story, matchRanges(story.title, highlights));
+      return link;
+    }));
     if (main.contains(focus)) focus.focus({ preventScroll: true });
   }
   restore();
@@ -501,7 +541,7 @@ sortButton.onclick = () => {
   saveSettings();
   render();
 };
-motion.onchange = fps.onchange = photos.onchange = () => {
+density.onchange = motion.onchange = fps.onchange = photos.onchange = () => {
   saveSettings();
   render();
 };

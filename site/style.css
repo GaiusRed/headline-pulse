@@ -182,7 +182,7 @@ main a:focus-visible { outline-offset: -2px; }
   text-overflow: ellipsis;
 }
 main a:is(:focus-visible, :hover) { z-index: 2; color: var(--coral); }
-main a:is(:focus-visible, :hover) :is(.title, .publisher) {
+main:not(.surface) a:is(:focus-visible, :hover) :is(.title, .publisher) {
   display: block;
   white-space: normal;
   flex-shrink: 0;
@@ -225,18 +225,8 @@ main:not([class]) a, main[class=""] a { padding: 6px 12px; }
   font-weight: 700;
 }
 .surface .publisher { flex: none; color: inherit; line-height: 15px; }
-.surface a:is(:focus-visible, :hover) :is(.title, .publisher) {
-  background: #16161b;
-  color: #fff;
-}
 .surface a.arrival:not(:focus-visible) { outline: 2px solid var(--tone); }
 .surface a:focus-visible { outline-color: currentColor; }
-@media (max-width: 650px), (pointer: coarse) {
-  .surface a:is(:hover, :focus-visible) :is(.title, .publisher) {
-    color: inherit;
-    background: transparent;
-  }
-}
 .measure :is(.title, .publisher) { display: block; white-space: normal; }
 
 .surface.geode a { text-align: center; }
@@ -247,9 +237,9 @@ main:not([class]) a, main[class=""] a { padding: 6px 12px; }
 .surface.cutout a { text-align: center; letter-spacing: -.035em; }
 .surface.cutout .publisher { letter-spacing: normal; }
 .surface.cutout .print { position: absolute; pointer-events: none; }
-.surface.cutout .print img { width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) sepia(.22) contrast(1.1); }
+.surface.cutout .print img { width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) contrast(1.4); }
 .surface.cutout .print span {
-  position: absolute; bottom: 0; left: 0; padding: 1px 4px;
+  position: absolute; bottom: 0; left: 0; z-index: 2; padding: 1px 4px;
   color: white; background: #211e1b; font: 12px monospace;
 }
 .surface.cutout a:has(+ .print:not([hidden])) { max-width: var(--column); }
@@ -262,10 +252,6 @@ main:not([class]) a, main[class=""] a { padding: 6px 12px; }
   .surface.cutout .drop .title::first-letter { float: left; font: bold 2em/.9 Georgia, serif; }
   .surface.cutout .publisher { font-family: monospace; }
 }
-@media (max-width: 650px), (pointer: coarse) {
-  .surface.cutout :is(.title, .publisher) { display: block; white-space: normal; }
-}
-
 
 .surface.departing { position: fixed; }
 .departing .bridge {
@@ -323,9 +309,6 @@ main:not([class]) a, main[class=""] a { padding: 6px 12px; }
   box-shadow: 0 2px 12px 5px #090920d9;
 }
 .surface.warp .publisher { color: color-mix(in srgb, var(--tone), white 24%); }
-@media (max-width: 650px), (pointer: coarse) {
-  .surface.warp :is(.title, .publisher) { display: block; white-space: normal; }
-}
 
 .surface.blueprint { background: #08264c; font-family: Arial, sans-serif; }
 .surface.blueprint .floor { fill: #16457a; }
@@ -337,9 +320,6 @@ main:not([class]) a, main[class=""] a { padding: 6px 12px; }
   stroke-dasharray: 6 5;
 }
 .surface.blueprint .publisher { color: #bee3fc; }
-@media (max-width: 650px), (pointer: coarse) {
-  .surface.blueprint :is(.title, .publisher) { display: block; white-space: normal; }
-}
 
 .surface.neon { background: linear-gradient(#08061d 93%, #2d1752, #04091b); }
 .surface.neon a { text-align: center; }
@@ -394,3 +374,63 @@ main:not([class]) a, main[class=""] a { padding: 6px 12px; }
   .surface.kraken { background: radial-gradient(ellipse 120% 400px at 50% 100px, #105160, #041326); }
   .surface.kraken :is(.title, .publisher) { display: block; white-space: normal; }
 }
+
+#highlight-form .interval { margin: .4rem 0; }
+#highlight { flex: 1; min-width: 0; background: #101013; }
+#highlights { display: flex; flex-wrap: wrap; gap: .4rem; }
+#highlights button { max-width: 100%; overflow-wrap: anywhere; }
+
+.title mark { background: #ffe475; color: #181508; text-shadow: none; }
+main:not(.surface) a[data-highlighted] { box-shadow: inset 3px 0 #ffe475; }
+
+.reading-panel {
+  position: fixed;
+  z-index: 2;
+  width: min(30rem, 100%);
+  box-sizing: border-box;
+  padding: 12px 16px;
+  border: 1px solid;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px #0007;
+  background: #111827;
+  color: #fff;
+  font: bold 1rem/1.35 Arial, sans-serif;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.reading-panel small { display: block; margin-top: 6px; font-weight: normal; }
+.reading-panel mark { background: #ffe475; color: #181508; }
+.reading-panel:is(.cutout, .pinboard) { background: #fff4d8; color: #231711; border-radius: 1px; }
+.reading-panel.blueprint { background: #08264c; border-radius: 0; }
+.reading-panel:is(.warp, .neon) { background: #190f35; }
+.reading-panel.kraken { background: #03172b; }
+
+.surface.cutout .title { text-shadow: .6px .8px #fff4c765, -.5px -.6px #4916063d; }
+.surface.cutout a:nth-of-type(odd) .title { text-shadow: -.8px .7px #fff4c769, .7px -.5px #79170042; }
+:is(.surface, .reading-panel).cutout mark { background: #fff533; color: #201707; }
+.surface.cutout a[data-highlighted]::before {
+  content: '✱';
+  position: absolute;
+  left: -6px;
+  top: 4px;
+  font: bold 10px/1 Arial, sans-serif;
+  color: #c0140e;
+  text-shadow: 0 0 2px white, 0 0 2px white;
+  transform: rotate(-12deg);
+}
+.surface.cutout .print:has(img)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: repeating-linear-gradient(35deg, #0005 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(-35deg, #fff5 0 1px, transparent 1px 3px);
+}
+
+:is(.surface, .reading-panel).pinboard mark {
+  background: linear-gradient(-2deg, transparent 5%, #ffed38db 8% 87%, transparent 92%);
+  color: #23170f;
+}
+
+.surface.kraken .publisher { color: color-mix(in srgb, var(--tone) 74%, white); }

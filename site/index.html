@@ -48,6 +48,22 @@
     </div>
     <small id="shuffle-help">0 keeps the current view.</small>
     <p id="shuffle-error" role="alert"></p>
+    <label class="interval">Density
+      <select id="density">
+        <option value="auto">Auto</option>
+        <option value="comfortable">Comfortable</option>
+        <option value="dense">Dense</option>
+      </select>
+    </label>
+    <form id="highlight-form">
+      <label for="highlight">Highlights</label>
+      <div class="interval">
+        <input id="highlight" placeholder="Word or phrase" autocomplete="off" spellcheck="false" aria-describedby="highlight-help">
+        <button>Add</button>
+      </div>
+      <div id="highlights" aria-live="polite"></div>
+      <small id="highlight-help">Matches any part of a headline, ignoring case.</small>
+    </form>
     <label class="interval">Motion
       <select id="motion">
         <option value="still">Still</option>
