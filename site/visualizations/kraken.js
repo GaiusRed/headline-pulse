@@ -105,10 +105,11 @@ function pearl(g,x,y,phone,accent,t){
   if(phone) g.rotate(Math.PI/2);
   g.beginPath();g.moveTo(0,0);g.bezierCurveTo(7,-9,12,9,22,6);
   g.arc(20,-1,7,1.3,-3,true);
-  g.lineWidth=2;g.strokeStyle='#75ffdc';g.stroke();
+  g.shadowColor='#ffdb38';g.shadowBlur=10;
+  g.lineWidth=3;g.strokeStyle='#75ffdc';g.stroke();
   const gold=g.createRadialGradient(18,-3,1,20,-1,6);
   gold.addColorStop(0,'#fffde2');gold.addColorStop(.52,'#ffdf63');gold.addColorStop(1,'#bd590d');
-  g.fillStyle=gold;g.beginPath();g.arc(20,-1,5,0,tau);g.fill();
+  g.fillStyle=gold;g.beginPath();g.arc(20,-1,6,0,tau);g.fill();
   if(accent){
     if(phone) g.rotate(-Math.PI/2);
     for(let i=0;i<3;i++){
@@ -232,7 +233,7 @@ function layout(model,w,viewport){
   const {stories,arrivals}=model;
   const phone=model.touch||w<950;
   const boxes=[],arms=[];
-  const gap=model.density==='comfortable'?18:model.density==='dense'?5:10;
+  const gap=10;
   const cx=w/2,h=Math.max(640+gap*20,viewport),band=h/4;
   const feeds=Map.groupBy(stories,s=>s.feedIndex);
   const count=Math.max(8,feeds.size);

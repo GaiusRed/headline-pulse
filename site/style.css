@@ -375,12 +375,39 @@ main:not([class]) a, main[class=""] a { padding: 6px 12px; }
   .surface.kraken :is(.title, .publisher) { display: block; white-space: normal; }
 }
 
+#max-per-feed { flex: 1; min-width: 5rem; padding: 0; margin: 0; accent-color: var(--coral); }
+output[for="max-per-feed"] { min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
+
 #highlight-form .interval { margin: .4rem 0; }
 #highlight { flex: 1; min-width: 0; background: #101013; }
 #highlights { display: flex; flex-wrap: wrap; gap: .4rem; }
 #highlights button { max-width: 100%; overflow-wrap: anywhere; }
 
-.title mark { background: #ffe475; color: #181508; text-shadow: none; }
+.title mark { background: #fff32a; color: #100b00; text-shadow: none; }
+.surface a[data-highlighted] {
+  box-shadow: 0 0 0 3px var(--signal), 0 0 15px var(--signal);
+}
+.geode { --signal: #ffcf26; }
+.cutout { --signal: #db001b; }
+.pinboard { --signal: #de0b32; }
+.warp { --signal: #ffd947; }
+.blueprint { --signal: #ff9024; }
+.neon { --signal: #fffaad; }
+.pulse { --signal: #ffbf30; }
+.kraken { --signal: #39ffdd; }
+.surface:is(.geode, .blueprint) a[data-highlighted] {
+  box-shadow: 0 0 0 2px #120d24, 0 0 0 5px var(--signal);
+}
+.surface:is(.cutout, .pinboard) a[data-highlighted] {
+  box-shadow: 0 0 0 3px var(--signal), 0 0 0 5px #fff9c4;
+}
+.surface.warp a[data-highlighted] { border-radius: 22%; }
+.surface.neon a[data-highlighted] { border-radius: 6px; }
+.surface.pulse a[data-highlighted] {
+  background-image: linear-gradient(95deg, #593200, #2d1905 75%, transparent);
+  box-shadow: -5px 0 var(--signal), -10px 0 12px #ffae005c;
+}
+.surface.kraken a[data-highlighted] { background: #041b29; border-radius: 12px; }
 main:not(.surface) a[data-highlighted] { box-shadow: inset 3px 0 #ffe475; }
 
 .reading-panel {
@@ -412,10 +439,10 @@ main:not(.surface) a[data-highlighted] { box-shadow: inset 3px 0 #ffe475; }
 .surface.cutout a[data-highlighted]::before {
   content: '✱';
   position: absolute;
-  left: -6px;
-  top: 4px;
-  font: bold 10px/1 Arial, sans-serif;
-  color: #c0140e;
+  left: -7px;
+  top: -5px;
+  font: bold 17px/1 Arial, sans-serif;
+  color: var(--signal);
   text-shadow: 0 0 2px white, 0 0 2px white;
   transform: rotate(-12deg);
 }

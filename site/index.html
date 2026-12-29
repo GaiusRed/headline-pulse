@@ -48,13 +48,11 @@
     </div>
     <small id="shuffle-help">0 keeps the current view.</small>
     <p id="shuffle-error" role="alert"></p>
-    <label class="interval">Density
-      <select id="density">
-        <option value="auto">Auto</option>
-        <option value="comfortable">Comfortable</option>
-        <option value="dense">Dense</option>
-      </select>
-    </label>
+    <div class="interval">
+      <label for="max-per-feed">Max per feed</label>
+      <input id="max-per-feed" type="range" min="1" max="10" value="10">
+      <output for="max-per-feed">10</output>
+    </div>
     <form id="highlight-form">
       <label for="highlight">Highlights</label>
       <div class="interval">

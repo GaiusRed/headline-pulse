@@ -1,4 +1,4 @@
-export function rankFeeds(sources, previousGroups, nowMs) {
+export function rankFeeds(sources, previousGroups, nowMs, maxPerFeed = 10) {
   const groups = sources.map(source => ({
     url: source.url,
     heading: source.category ?? source.label,
@@ -21,7 +21,7 @@ export function rankFeeds(sources, previousGroups, nowMs) {
   const claimed = new Set();
   for (const { index, story } of candidates) {
     const { stories } = groups[index];
-    if (stories.length >= 10 || claimed.has(story.url)) continue;
+    if (stories.length >= maxPerFeed || claimed.has(story.url)) continue;
     stories.push(story);
     claimed.add(story.url);
   }

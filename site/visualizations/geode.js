@@ -5,7 +5,7 @@ function type(power, width) {
   return { size: 14 + Math.min(9, width / 18) * power, weight: 400 + Math.round(400 * power) };
 }
 
-function facets({ stories, sort, touch, measure, density }, w, h) {
+function facets({ stories, sort, touch, measure }, w, h) {
   const count = stories.length;
   if (touch) {
     const width = Math.floor(w * .86);
@@ -25,7 +25,7 @@ function facets({ stories, sort, touch, measure, density }, w, h) {
 
   const cols = Math.max(1, Math.min(Math.floor(w / 184), Math.ceil(Math.sqrt(count * w / h / 1.65))));
   const rows = Math.ceil(count / cols);
-  const minRow = density === 'comfortable' ? 160 : density === 'dense' ? 96 : 120;
+  const minRow = 120;
   const dy = Math.max(minRow, h / rows);
   const seeds = [];
   for (let r = 0; r < rows; r++) {
@@ -128,11 +128,11 @@ function layout(model, width, viewport) {
       ctx.stroke(p.outline);
       if (model.matches.has(p.story.url)) {
         ctx.globalAlpha = 1;
-        ctx.strokeStyle = '#67411c';
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#401602';
+        ctx.lineWidth = 7;
         ctx.stroke(p.vein);
-        ctx.strokeStyle = '#ffcf55';
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#ffe34a';
+        ctx.lineWidth = 4.5;
         ctx.stroke(p.vein);
         if (accent === 1 + (p.story.rank - 1) % 8) {
           ctx.strokeStyle = '#fffbe2';

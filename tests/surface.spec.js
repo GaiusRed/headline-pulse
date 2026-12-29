@@ -103,14 +103,14 @@ test('usable layout height excludes the toolbar and bottom safe area', async ({ 
     const { mountSurface } = await import('/visualizations/surface.js');
     document.body.style.padding = '0 11px 20px';
     const sizes = [];
-    const surface = mountSurface(document.querySelector('main'), ({ density }, width, height) => {
-      sizes.push([density, width, height]);
+    const surface = mountSurface(document.querySelector('main'), (_, width, height) => {
+      sizes.push([width, height]);
       return { boxes: [], height };
     });
-    for (const density of ['auto', 'comfortable', 'dense']) surface.update({ ...model, stories: [], density });
+    surface.update({ ...model, stories: [] });
     surface.destroy();
     return sizes;
   });
   const { width, height } = page.viewportSize();
-  expect(dimensions).toEqual(['auto', 'comfortable', 'dense'].map(mode => [mode, width - 22, height - 80]));
+  expect(dimensions).toEqual([[width - 22, height - 80]]);
 });

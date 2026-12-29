@@ -15,18 +15,18 @@ export async function checkLayouts({ page, hasTouch }) {
   const expected = await page.locator('main a').evaluateAll(links => links.map(a => a.href).sort());
   expect(new Set(expected).size).toBe(80);
   const overrides = [
-    { ...initial, density: 'comfortable' },
-    { ...(hasTouch ? sizes[1] : { width: 1510, height: 1250 }), density: 'dense' },
+    { ...initial, limit: 1 },
+    { ...(hasTouch ? sizes[1] : { width: 1510, height: 1250 }), limit: 7 },
   ];
-  for (const { width, height, density } of [...sizes, ...overrides]) {
+  for (const { width, height, limit } of [...sizes, ...overrides]) {
     const size = { width, height };
     await page.setViewportSize(size);
-    if (density) {
+    if (limit) {
       await page.click('#settings');
-      await page.selectOption('#density', density);
-      await page.setChecked('#photos', density === 'dense');
+      await page.fill('#max-per-feed', String(limit));
+      await page.setChecked('#photos', limit === 7);
       await page.click('#close');
-      if (density === 'dense') {
+      if (limit === 7) {
         await page.route('https://picsum.photos/**', route => route.fulfill({
           contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' },
           body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"/>',
@@ -37,15 +37,15 @@ export async function checkLayouts({ page, hasTouch }) {
     for (const id of ['geode', 'cutout', 'pinboard', 'warp', 'blueprint', 'neon', 'pulse', 'kraken']) {
       if (await page.locator('#views').isVisible()) await page.click('#views button[value=' + id + ']');
       else await page.selectOption('#view', id);
-      await expect(page.locator('main.' + id + ' a')).toHaveCount(80);
-      if (!hasTouch && density === 'dense' && ['pinboard', 'cutout'].includes(id)) {
+      await expect(page.locator('main.' + id + ' a')).toHaveCount(8 * (limit ?? 10));
+      if (!hasTouch && limit === 7 && ['pinboard', 'cutout'].includes(id)) {
         await expect(page.locator('main .print img').first()).toBeVisible();
       }
       const sorts = new Set();
-      const variants = density ? 1 : id === 'pulse' ? 2 : 3;
+      const variants = limit ? 1 : id === 'pulse' ? 2 : 3;
       for (let i = 0; i < variants; i++) {
         if (i) await page.locator('#sort').click();
-        const { urls, problems, sort } = await page.evaluate(touch => {
+        const { urls, problems, sort } = await page.evaluate(({ touch, maximum }) => {
           const main = document.querySelector('main');
           const links = [...main.querySelectorAll('a')];
           const problems = [];
@@ -56,6 +56,7 @@ export async function checkLayouts({ page, hasTouch }) {
           const edge = document.querySelector('nav').getBoundingClientRect().bottom;
           for (const link of links) {
             if (!link.hasAttribute('data-highlighted')) problems.push('lost highlight');
+            if (getComputedStyle(link).boxShadow === 'none') problems.push('missing article emphasis');
             counts.set(link.dataset.feed, (counts.get(link.dataset.feed) ?? 0) + 1);
             const rect = link.getBoundingClientRect();
             const title = link.querySelector('.title');
@@ -76,16 +77,16 @@ export async function checkLayouts({ page, hasTouch }) {
                   title.scrollWidth > title.clientWidth + 1 || getComputedStyle(title).overflow !== 'visible') problem('clipped');
             }
           }
-          if (counts.size !== 8 || [...counts.values()].some(n => n !== 10)) problems.push('feed count');
+          if (counts.size !== 8 || [...counts.values()].some(n => n !== maximum)) problems.push('feed count');
           return { urls: links.map(a => a.href).sort(), problems, sort: main.dataset.sort };
-        }, hasTouch);
+        }, { touch: hasTouch, maximum: limit ?? 10 });
         sorts.add(sort);
         combinations.add(id + sort);
-        expect(urls).toEqual(expected);
+        expect(urls).toEqual(expected.filter(url => !limit || Number(url.split('/').at(-1)) < limit));
         expect.soft(problems.slice(0, 3), id + ' ' + sort + ' ' + size.width).toEqual([]);
       }
       expect(sorts.size).toBe(variants);
     }
-    expect(combinations.size).toBe(density ? 8 : 23);
+    expect(combinations.size).toBe(limit ? 8 : 23);
   }
 }

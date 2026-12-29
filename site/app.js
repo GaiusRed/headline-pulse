@@ -19,7 +19,8 @@ let main = document.querySelector('main');
 const status = document.querySelector('#status');
 const picker = document.querySelector('#view');
 const sortButton = document.querySelector('#sort');
-const density = document.querySelector('#density');
+const limit = document.querySelector('#max-per-feed');
+const limitValue = document.querySelector('output[for="max-per-feed"]');
 const termInput = document.querySelector('#highlight');
 const termList = document.querySelector('#highlights');
 const motion = document.querySelector('#motion');
@@ -64,7 +65,10 @@ let pulseSort = saved.pulseSort === 'random' ? 'random' : 'weights';
 const randomKeys = { pulse: new Map(), shared: new Map() };
 const keysFor = id => id === 'pulse' ? randomKeys.pulse : randomKeys.shared;
 let highlights = normalizeTerms(saved.highlights);
-density.value = ['auto', 'comfortable', 'dense'].includes(saved.density) ? saved.density : 'auto';
+if (Number.isInteger(saved.maxPerFeed) && saved.maxPerFeed >= 1 && saved.maxPerFeed <= 10) {
+  limit.value = saved.maxPerFeed;
+}
+limitValue.value = limit.value;
 motion.value = ['still', 'subtle', 'normal', 'cinematic'].includes(saved.motion) ? saved.motion : 'normal';
 fps.value = [15, 30, 60].includes(saved.fps) ? saved.fps : 30;
 photos.checked = saved.photos !== false;
@@ -78,7 +82,7 @@ function saveSettings() {
   try {
     localStorage.setItem('headline-pulse', JSON.stringify({
       sources: sources.map(source => source.url), interval, view, shuffleSeconds,
-      highlights, density: density.value,
+      highlights, maxPerFeed: limit.valueAsNumber,
       sort, pulseSort, motion: motion.value, fps: Number(fps.value), photos: photos.checked,
       template, proxied: sources.filter(source => source.proxied).map(source => source.url),
     }));
@@ -148,13 +152,6 @@ function showSources() {
         source.request = null;
         settle();
         sources.splice(sources.indexOf(source), 1);
-        if (paused) {
-          const remaining = sources.map(({ url }) => ({
-            url, stories: displayed.filter(story => story.feedUrl === url),
-          }));
-          displayed = rankStories(remaining, displayed);
-          render();
-        }
         showSources();
         saveSettings();
         update(true);
@@ -364,7 +361,7 @@ function model(id, arrivals = new Set()) {
   if (!arrivals.size) snapshot.ink = false;
   return { stories, sort, arrivals, baseline, activity: snapshot, sampleActivity: () => activity.snapshot(Date.now()),
     history: id === 'pulse' ? activity.history() : undefined,
-    highlights, density: density.value, motion: motion.value,
+    highlights, motion: motion.value,
     fps: Number(fps.value), photos: photos.checked };
 }
 
@@ -541,7 +538,12 @@ sortButton.onclick = () => {
   saveSettings();
   render();
 };
-density.onchange = motion.onchange = fps.onchange = photos.onchange = () => {
+limit.oninput = () => { limitValue.value = limit.value; };
+limit.onchange = () => {
+  saveSettings();
+  update(true);
+};
+motion.onchange = fps.onchange = photos.onchange = () => {
   saveSettings();
   render();
 };
@@ -580,11 +582,13 @@ function update(edited = false) {
   cancelAnimationFrame(frame);
   frame = null;
   updateStatus();
-  if (paused || document.hidden) return;
+  if ((paused && !edited) || document.hidden) return;
   const now = Date.now();
-  selected = rankFeeds(sources, selected, scoreTime);
+  selected = rankFeeds(sources, selected, scoreTime, limit.valueAsNumber);
   ranked = rankStories(selected, ranked);
-  for (const url of activity.observe(ranked, refreshed, now)) pendingArrivals.add(url);
+  if (!paused) {
+    for (const url of activity.observe(ranked, refreshed, now)) pendingArrivals.add(url);
+  }
   refreshed.clear();
   if (handoff || scrolling || (dialog.open && !edited && !baseline)) {
     deferred = true;

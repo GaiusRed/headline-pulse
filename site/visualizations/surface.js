@@ -5,7 +5,7 @@ import { matchRanges } from '../highlights.js';
 
 function unchanged(previous, model) {
   const fields = ['url', 'title', 'publisher', 'feedUrl', 'feedIndex', 'rank', 'power', 'color', 'imageUrl', 'publishedAt'];
-  return previous.sort === model.sort && previous.photos === model.photos && previous.density === model.density &&
+  return previous.sort === model.sort && previous.photos === model.photos &&
     previous.stories.length === model.stories.length && model.stories.every((story, i) =>
       fields.every(key => story[key] === previous.stories[i][key]));
 }
@@ -150,7 +150,7 @@ export function mountSurface(container, layout) {
       return;
     }
     if (current && reading() && current.sort === model.sort &&
-        current.photos === model.photos && current.density === model.density) {
+        current.photos === model.photos) {
       if (pending) {
         for (const story of model.stories) {
           if (pending.arrivals.has(story.url)) model.arrivals.add(story.url);

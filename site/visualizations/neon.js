@@ -10,9 +10,9 @@ export function mount(container) {
   return mountSurface(container, (...args) => layout(street, ...args));
 }
 
-function layout(state, { stories, measure, touch, arrivals, matches, density }, width, height) {
+function layout(state, { stories, measure, touch, arrivals, matches }, width, height) {
   const narrow = touch || width < 950;
-  const area = density === 'comfortable' ? 25500 : density === 'dense' ? 16000 : 19300;
+  const area = 19300;
   const half = Math.ceil(stories.length / 2);
   const street = narrow ? width : Math.min(width * .15, 310,
     Math.max(width * .11, width - 2 * half * area / Math.max(1, height - 16)));
@@ -40,7 +40,7 @@ function layout(state, { stories, measure, touch, arrivals, matches, density }, 
   const boxes = slots.map((p, i) => {
     const { s } = p;
     const x = p.x + p.width / 2, y = p.y + p.height / 2;
-    const gap = density === 'dense' ? 4 : 5;
+    const gap = 5;
     const a = p.width / 2 - gap - 1, b = p.height / 2 - gap;
     const c = tubes[s.feedIndex % tubes.length], q = s.power;
     const bevel=Math.min(15,b*.27),kind=Math.floor(noise(i+9)*5);
@@ -186,17 +186,17 @@ function illuminate(ctx, lights, matches, t, { top, bottom, elapsed, motion, acc
       ctx.save();
       ctx.lineCap = 'round';
       ctx.setLineDash([0, 11]);
-      ctx.lineWidth = 5.6;
+      ctx.lineWidth = 8;
       ctx.strokeStyle = '#572308';
       ctx.stroke(rim);
-      ctx.lineWidth = 3.8;
+      ctx.lineWidth = 5.8;
       ctx.strokeStyle = '#fff2b9';
       ctx.stroke(rim);
       if (accent === 1 + (s.rank - 1) % 8) {
         const perimeter = 4 * (a + b);
         ctx.setLineDash([0, 11, 0, 11, 0, Math.ceil(perimeter / 11) * 11 - 22]);
         ctx.lineDashOffset = -11 * Math.floor((t % 2) * perimeter / 22);
-        ctx.lineWidth = 5.6;
+        ctx.lineWidth = 8;
         ctx.strokeStyle = '#fff';
         ctx.stroke(rim);
       }
