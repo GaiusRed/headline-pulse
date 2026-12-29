@@ -3,8 +3,8 @@ import { mountSurface } from './surface.js';
 
 const tau = 2 * Math.PI;
 
-function spiral({ stories, sort, density }, w, viewport) {
-  const area = density === 'comfortable' ? 31500 : density === 'dense' ? 17500 : 21000;
+function spiral({ stories, sort }, w, viewport) {
+  const area = 21000;
   const h = Math.max(viewport, area * stories.length / w);
   const rx = w / 2 - 70, ry = Math.max(0, h / 2 - 33);
   const seeds = stories.map((_, i) => {
@@ -162,7 +162,7 @@ function layout(flight, model, w, viewport) {
       p.y = height;
     }
     height = Math.max(height, p.y + p.height);
-    const gap = Math.min(model.touch ? 20 : model.density === 'dense' ? 10 : 16, p.height - 44);
+    const gap = Math.min(model.touch ? 20 : 16, p.height - 44);
     const twoLines = (p.height - gap - 16) / 2.3;
     const size = model.touch || twoLines < 14 ? box.size : Math.min(box.size, twoLines);
     boxes.push({ ...box, size, x: p.x, y: p.y + gap, height: p.height - gap });
@@ -254,8 +254,8 @@ function layout(flight, model, w, viewport) {
         const angle = -.45 + (active ? t % 2 * Math.PI : 0);
         const radius = 15 + 9 * s.q;
         ctx.globalCompositeOperation = 'source-over';
-        ctx.strokeStyle = '#ffdb72bb';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#ffe14a';
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.ellipse(s.x, s.y, radius, 5, 0, 0, tau);
         ctx.stroke();
@@ -266,7 +266,7 @@ function layout(flight, model, w, viewport) {
         ctx.stroke();
         ctx.fillStyle = '#ffcc34';
         ctx.beginPath();
-        ctx.arc(s.x + radius * Math.cos(angle), s.y + 5 * Math.sin(angle), 2 + s.q, 0, tau);
+        ctx.arc(s.x + radius * Math.cos(angle), s.y + 5 * Math.sin(angle), 4 + s.q, 0, tau);
         ctx.fill();
         ctx.globalCompositeOperation = 'lighter';
       }

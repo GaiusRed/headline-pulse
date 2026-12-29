@@ -66,14 +66,14 @@ function revision(left, y, width, height, upper) {
   return cloud;
 }
 
-function layout({ stories, arrivals, touch, measure, density, matches }, width, viewport) {
+function layout({ stories, arrivals, touch, measure, matches }, width, viewport) {
   const boxes = [];
   if (!stories.length) return { boxes, height: viewport };
   const lead = stories.find(s => s.rank === 1) ?? stories[0];
   let seed = 0;
   for (const char of lead.url) seed = (seed * 31 + char.codePointAt(0)) >>> 0;
   const [building, bay, furniture] = plans[seed % plans.length];
-  const hall = density === 'dense' ? 20 : density === 'comfortable' ? 34 : 26;
+  const hall = 26;
   const wings = width >= 960 && stories.length > 5 ? divide(stories, 2, bay / 360) : divide(stories, 1);
   const courtyard = width >= 960 && stories.length <= 24;
   const gap = courtyard ? 148 : 58;
@@ -100,7 +100,7 @@ function layout({ stories, arrivals, touch, measure, density, matches }, width, 
       shortest = required;
       rows = count;
     }
-    if (required <= viewport || touch || density === 'comfortable') break;
+    if (required <= viewport || touch) break;
   }
   const reserved = margin * 2 + Math.ceil(rows / 2) * hall;
   let available = viewport - reserved;
@@ -113,7 +113,7 @@ function layout({ stories, arrivals, touch, measure, density, matches }, width, 
       row.rooms = row.stories.map(story => {
         const w = wing.width * mass(story) / row.area;
         const size = touch ? 14 : Math.min(25, 14 + story.power ** 2 * 6 + Math.max(0, 20 - stories.length) / 3);
-        const needed = touch ? Math.max(44, measure(story, w - 19, size) + 2) : density === 'comfortable' ? 86 : 44;
+        const needed = touch ? Math.max(44, measure(story, w - 19, size) + 2) : 44;
         available = Math.max(available, (needed + 25) * wing.area / row.area);
         return { story, w, size };
       });
@@ -204,10 +204,10 @@ function layout({ stories, arrivals, touch, measure, density, matches }, width, 
 
   function draw(ctx, t, { motion, elapsed, quality, accent, top, bottom, event, eventTime }) {
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#ff9d35';
+    ctx.strokeStyle = '#ffab24';
     for (const box of boxes) {
       if (!matches.has(box.url) || box.y > bottom + 17 || box.y + box.height < top - 17) continue;
-      ctx.lineWidth = accent === 1 + (box.rank - 1) % 8 ? 2 + .7 * Math.sin(Math.PI * (t % 2) / 2) : 2;
+      ctx.lineWidth = accent === 1 + (box.rank - 1) % 8 ? 4 + Math.sin(Math.PI * (t % 2) / 2) : 4;
       ctx.stroke(box.cloud);
     }
     if (motion === 'still') return;

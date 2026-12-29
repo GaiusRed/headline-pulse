@@ -12,8 +12,7 @@ const hardware = [
 ];
 
 function layout(model, width, height) {
-  const dense = model.density === 'dense';
-  const area = dense ? 19000 : model.density === 'comfortable' ? 33000 : 23000;
+  const area = 23000;
   const now = Date.now();
   let slots;
   if (model.touch) {
@@ -38,10 +37,10 @@ function layout(model, width, height) {
   let threads = '', cards = '';
   const boxes = slots.map(({ s, x, y, width: w, height: h, size }, i) => {
     const q = s.power;
-    const sticker = !dense && i % 9 === 4 && h >= 110 && w >= 145;
-    const margin = Math.min(dense ? 13 : 18, w * .1);
-    const head = sticker ? 41 : Math.min(dense ? 18 : 22, h - 46);
-    const foot = Math.min(dense ? 9 : 14, h - 44 - head);
+    const sticker = i % 9 === 4 && h >= 110 && w >= 145;
+    const margin = Math.min(18, w * .1);
+    const head = sticker ? 41 : Math.min(22, h - 46);
+    const foot = Math.min(14, h - 44 - head);
     const tilt = Math.min(6, Math.min(head - 15, foot - 7, sticker ? 6 : 12) * 100 / w, (margin - 7) * 100 / h);
     const angle = (noise(i + 13) * 2 - 1) * Math.max(0, tilt);
     const cx = x + w / 2, cy = y + (h + head - foot) / 2;
@@ -151,7 +150,8 @@ function layout(model, width, height) {
       ctx.fillRect(-b.r, -b.r, 2 * b.r, 2 * b.r);
       ctx.fillStyle = '#ff9181';
       ctx.fillRect(1 - b.r, 1 - b.r, b.r, 1.5);
-      ctx.translate(b.r + 6, 0);
+      ctx.translate(b.r + 9, 0);
+      ctx.scale(1.45, 1.45);
       ctx.rotate(.18);
       ctx.beginPath();
       ctx.moveTo(0, -6);

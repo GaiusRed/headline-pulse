@@ -153,12 +153,12 @@ test('preserve empty selection and refresh interval across reload', async ({ pag
   await expect.poll(() => requests.length).toBe(2);
 });
 
-test('highlight and density settings survive reload', async ({ page }) => {
+test('highlight and feed limit settings survive reload', async ({ page }) => {
   await start(page);
   await settings(page, 8);
   const input = page.getByLabel('Highlights');
-  const density = page.getByLabel('Density');
-  await expect(density).toHaveValue('auto');
+  const slider = page.getByRole('slider', { name: 'Max per feed' });
+  await expect(slider).toHaveValue('10');
   for (const value of ['   ', ' Casino ', 'casino']) {
     await input.fill(value);
     await input.press('Enter');
@@ -169,23 +169,23 @@ test('highlight and density settings survive reload', async ({ page }) => {
   await expect(remove).toContainText('<b>AI</b>');
   await remove.click();
   await expect(input).toBeFocused();
-  await density.selectOption('dense');
+  await slider.press('Home');
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse')));
-  expect(saved).toMatchObject({ highlights: ['Casino'], density: 'dense' });
+  expect(saved).toMatchObject({ highlights: ['Casino'], maxPerFeed: 1 });
   await page.reload();
   await settings(page, 8);
-  await expect(density).toHaveValue('dense');
+  await expect(slider).toHaveValue('1');
   await page.getByRole('button', { name: 'Remove Casino highlight' }).click();
   await expect(input).toBeFocused();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('headline-pulse')).highlights)).toEqual([]);
 });
 
-test('corrupt density preserves valid highlights and sources', async ({ page }) => {
+test('corrupt feed limit preserves valid highlights and sources', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('headline-pulse',
-    JSON.stringify({ sources: [], density: 'wrong', highlights: [7, ' AI ', 'ai'] })));
+    JSON.stringify({ sources: [], maxPerFeed: 11, density: 'dense', highlights: [7, ' AI ', 'ai'] })));
   await start(page);
   await settings(page, 0);
-  await expect(page.getByLabel('Density')).toHaveValue('auto');
+  await expect(page.getByLabel('Max per feed')).toHaveValue('10');
   await expect(page.getByRole('button', { name: 'Remove AI highlight', exact: true })).toHaveCount(1);
 });
 
@@ -196,7 +196,8 @@ test('corrupt preferences and denied writes leave settings usable', async ({ pag
   });
   await start(page);
   await settings(page, 8);
-  await page.getByLabel('Density').selectOption('comfortable');
+  await page.getByLabel('Max per feed').press('ArrowLeft');
+  await expect(page.getByLabel('Max per feed')).toHaveValue('9');
   await page.getByLabel('Highlights').fill('Tech');
   await page.getByLabel('Highlights').press('Enter');
   await expect(page.getByRole('button', { name: 'Remove Tech highlight' })).toBeVisible();

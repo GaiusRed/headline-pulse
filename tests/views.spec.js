@@ -233,14 +233,15 @@ test('sidebar resize settles at the same anchor and preserves controls', async (
   }
 });
 
-test('density stays inside the available width when a scrollbar returns', async ({ page }) => {
+test('changing the limit stays inside the available width when a scrollbar returns', async ({ page }) => {
   await dense(page);
   await page.setViewportSize({ width: 1032, height: 872 });
   await page.goto('/#cutout');
   await expect(page.locator('main.cutout a')).toHaveCount(80);
   await page.click('#pause');
   await page.click('#settings');
-  await page.selectOption('#density', 'comfortable');
+  await page.getByRole('slider').press('ArrowLeft');
+  await expect(page.locator('main a')).toHaveCount(72);
   // Simulate the non-overlay scrollbar in headless browsers.
   await page.addStyleTag({ content: 'html:not(:has(dialog[open])) body { padding-right: 17px; }' });
   await page.click('#close');
@@ -248,4 +249,21 @@ test('density stays inside the available width when a scrollbar returns', async 
     const edge = main.getBoundingClientRect().right;
     return [...main.querySelectorAll('a')].every(a => a.getBoundingClientRect().right <= edge);
   })).toBe(true);
+});
+
+test('max per feed updates the paused scene and restores cached articles', async ({ page }) => {
+  const { reads } = await dense(page);
+  await page.goto('/#pulse');
+  const links = page.locator('main.pulse a');
+  await expect(links).toHaveCount(80);
+  await page.click('#pause');
+  await page.click('#settings');
+  const slider = page.getByRole('slider', { name: 'Max per feed' });
+  await slider.press('Home');
+  await expect(links).toHaveCount(8);
+  await expect(page.locator('output[for="max-per-feed"]')).toHaveText('1');
+  await slider.press('End');
+  await expect(links).toHaveCount(80);
+  await expect(page.locator('main a.arrival')).toHaveCount(0);
+  expect(reads()).toBe(8);
 });

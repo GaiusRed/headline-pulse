@@ -108,12 +108,12 @@ test('editor marks survive clipping', async ({ page }) => {
   expect(await boxes()).toEqual(before);
 });
 
-test('density changes the page length around the centered leader', async ({ page }) => {
+test('article count changes the page length around the centered leader', async ({ page }) => {
   await page.setViewportSize({ width: 1032, height: 872 });
   await mountView(page, 'cutout', { ...denseModel(), photos: false, motion: 'still' });
   const heights = [];
-  for (const density of ['dense', 'auto', 'comfortable']) {
-    await page.evaluate(density => instance.update({ ...model, density }), density);
+  for (const count of [8, 48, 80]) {
+    await page.evaluate(count => instance.update({ ...model, stories: model.stories.slice(0, count) }), count);
     const [lead, scene] = await page.evaluate(() => [document.querySelector('[data-rank="1"]'),
       document.querySelector('main')].map(node => {
       const { y, height } = node.getBoundingClientRect();

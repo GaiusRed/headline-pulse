@@ -62,7 +62,7 @@ export function denseModel() {
   }));
   const activity = { bins: Array(60).fill(null), minute: 0, burst: 0, byFeed: [], state: 'Normal', ink: false };
   return { stories, arrivals: [], sort: 'categorized', activity, motion: 'normal', fps: 30, photos: true,
-    highlights: [], density: 'auto' };
+    highlights: [] };
 }
 
 export async function mountView(page, id, model = denseModel()) {

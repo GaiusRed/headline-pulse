@@ -142,7 +142,7 @@ test('paused layout changes repaint highlights without starting the clock', asyn
     instance.pause();
     instance.highlight(['e']);
     samples.length = 0;
-    instance.update({ ...model, highlights: ['e'], density: 'dense' });
+    instance.update({ ...model, highlights: ['e'], stories: model.stories.slice(0, 8) });
     return samples.length;
   });
   expect(frames).toBe(1);

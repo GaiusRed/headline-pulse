@@ -45,7 +45,7 @@ function layout(model, width, height) {
   if (model.touch) {
     ({ slots, height } = column(lead, rest, width, height, model.measure));
   } else {
-    const area = model.density === 'comfortable' ? 30000 : model.density === 'dense' ? 16500 : 22000;
+    const area = 22000;
     height = Math.max(height, 360, Math.ceil(model.stories.length * area / width));
     slots = paper(lead, rest, width, height);
   }
@@ -53,7 +53,7 @@ function layout(model, width, height) {
     'M' + noise(i) * 18 + ' ' + noise(i + 32) * 18 + 'h1').join('');
   let art = '<defs><pattern id="pulp" width="18" height="18" patternUnits="userSpaceOnUse">' +
     path(grain, '#fff6d9', .75) + '</pattern></defs>';
-  const gap = model.density === 'dense' ? 1 : 2;
+  const gap = 2;
   const boxes = slots.map(({ s, x, y, width: w, height: h, size }) => {
     const q = s.power;
     const fill = q < .63 ? tint('#fffaf0', '#ffc543', q / .63) : tint('#ffc543', '#86180e', (q - .63) / .37);

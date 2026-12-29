@@ -65,7 +65,7 @@ export function mount(container) {
   return mountSurface(container, (model, width, height) => {
     const { stories, measure, touch, arrivals, sort } = model;
     const previous = new Map([...container.querySelectorAll('a')].map(a => [a.href, a]));
-    const minimum = { comfortable: 70, dense: 44, auto: 48 }[model.density] ?? 48;
+    const minimum = 48;
     const capacity = Math.max(1, Math.floor((height - 20) / minimum));
     const needed = Math.ceil(stories.length / capacity);
     const preferred = Math.max(Math.floor(width / 400), needed);

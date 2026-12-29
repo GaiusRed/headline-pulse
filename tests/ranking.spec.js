@@ -54,6 +54,8 @@ test('configured order settles ties and a full group leaves its eleventh URL unc
   const second = feed('Other', [entries[0], story('Item10', 2, null)]);
   const groups = rankFeeds([first, second], [], now);
   expect(groups[0].stories).toMatchObject(entries.slice(0, 10));
+  const limited = rankFeeds([first, second], [], now, 1);
+  expect(limited.map(group => group.stories.map(item => item.title))).toEqual([['Item0'], ['Item10']]);
   expect(groups[1].stories).toMatchObject([second.stories[1]]);
 });
 
