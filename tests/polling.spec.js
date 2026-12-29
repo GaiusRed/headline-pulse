@@ -124,7 +124,7 @@ test('local scores change ranking without reading a cached feed', async ({ page 
   expect(reads).toBe(1);
 });
 
-test('recovery is silent and a healthy refresh counts during a reading hold', async ({ page }) => {
+async function trackActivity(page) {
   await page.addInitScript(() => localStorage.setItem('headline-pulse', JSON.stringify({
     sources: ['https://example.org/feed'],
   })));
@@ -133,6 +133,45 @@ test('recovery is silent and a healthy refresh counts during a reading hold', as
     body: `import { createActivity as create } from './activity.js?real';
       export function createActivity() { return window.activity = create(); }`,
   }));
+}
+
+test('unchanged reads record rank across views, leaving paused and hidden minutes empty', async ({ page }) => {
+  await trackActivity(page);
+  await page.route('https://example.org/feed', route => route.fulfill(rss(item('Still'))));
+  await page.clock.setFixedTime(new Date('2026-12-28T12:00Z'));
+  await page.goto('/');
+  await expect(page.getByRole('link')).toHaveAccessibleName('Still');
+  const history = () => page.evaluate(() => window.activity.history().ranks.get('https://example.org/Still'));
+  await page.clock.setFixedTime(new Date('2026-12-28T12:01Z'));
+  await page.clock.fastForward(60000);
+  await expect.poll(async () => (await history()).slice(-2)).toEqual([1, 1]);
+  await page.click('#pause');
+  await page.clock.setFixedTime(new Date('2026-12-28T12:02Z'));
+  await page.click('#sort');
+  await page.click('#settings');
+  await page.fill('#highlight', 'Still');
+  await page.press('#highlight', 'Enter');
+  await expect(page.locator('main a[data-highlighted]')).toHaveCount(1);
+  await page.click('#close');
+  await page.clock.setFixedTime(new Date('2026-12-28T12:03Z'));
+  await page.click('#pause');
+  const hide = hidden => page.evaluate(value => {
+    Object.defineProperty(document, 'hidden', { value, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  await hide(true);
+  await page.clock.setFixedTime(new Date('2026-12-28T12:05Z'));
+  await hide(false);
+  await page.selectOption('#view', 'pulse');
+  await expect(page.locator('main.pulse a')).toHaveCount(1);
+  expect((await history()).slice(-6)).toEqual([1, 1, null, 1, null, 1]);
+  await page.reload();
+  await expect(page.getByRole('link')).toHaveAccessibleName('Still');
+  expect((await history()).filter(Boolean)).toEqual([1]);
+});
+
+test('recovery is silent and a healthy refresh counts during a reading hold', async ({ page }) => {
+  await trackActivity(page);
   let reads = 0;
   await page.route('https://example.org/feed', route => {
     if (++reads === 2) return route.abort();

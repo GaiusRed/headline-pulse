@@ -85,3 +85,31 @@ test('arrival light reaches the neighboring face and fades', async ({ page }) =>
   expect(crest).toBeGreaterThan(initial + 100);
   expect(crest).toBeGreaterThan(await edge() + 100);
 });
+
+test('veins preserve facet clarity with reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 1540, height: 1302 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const data = denseModel();
+  data.stories[0].title += ' crystal';
+  await mountView(page, 'geode', data);
+  const read = () => page.evaluate(() => {
+    const canvas = document.querySelector('main canvas');
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let gold = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 240 && pixels[i + 1] > 180 && pixels[i + 2] < 130 && pixels[i + 3] > 200) gold++;
+    }
+    return { gold, polygons: [...document.querySelectorAll('main svg g path:first-child')].map(p => p.getAttribute('d')) };
+  });
+  const before = await read();
+  expect.soft(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(1302);
+  expect(before.gold).toBe(0);
+  await page.evaluate(() => instance.highlight(['crystal']));
+  const after = await read();
+  expect(after.polygons).toEqual(before.polygons);
+  expect(after.gold).toBeGreaterThan(100);
+  await page.evaluate(() => instance.highlight(['e', 'a', 'i', 'o', 'u']));
+  expect((await read()).gold).toBeGreaterThan(after.gold * 10);
+  await page.evaluate(() => instance.highlight([]));
+  expect(await read()).toEqual(before);
+});

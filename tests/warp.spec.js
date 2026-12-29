@@ -42,8 +42,10 @@ test('each encounter has distinct artwork at the same point in flight', async ({
   data.stories.length = 2;
   data.motion = 'still';
   await mountView(page, 'warp', data);
-  const frames = new Set();
-  for (const choice of [0, .25, .5, .75]) {
+  const frames = new Set(), destinations = [];
+  const first = page.locator('main a').first();
+  const start = await first.boundingBox();
+  for (let choice = 0; choice < 1; choice += .125) {
     await page.evaluate(async choice => {
       instance.destroy();
       const { mount } = await import('/visualizations/warp.js');
@@ -55,8 +57,16 @@ test('each encounter has distinct artwork at the same point in flight', async ({
     await page.clock.fastForward(40960);
     await page.clock.fastForward(3072);
     frames.add(await sky(page));
+    expect(await first.boundingBox()).toEqual(start);
+    await page.clock.fastForward(4000);
+    destinations.push(await sky(page));
   }
-  expect(frames.size).toBe(4);
+  expect(frames.size).toBe(8);
+  const wormhole = destinations.pop();
+  expect(new Set(destinations).size).toBe(1);
+  expect(wormhole === destinations[0]).toBe(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+  expect(await sky(page) === wormhole).toBe(true);
 });
 
 test('sparse labels wrap full titles and publishers @phone', async ({ page }) => {
@@ -114,4 +124,57 @@ test('slow frames shed trails before the flight stops', async ({ page }) => {
   const after = await page.evaluate(() => trails);
   expect(after).toBeGreaterThan(0);
   expect(after).toBeLessThan(before);
+});
+
+test('an orbit leaves the label and primary star fixed', async ({ page }) => {
+  await page.setViewportSize({ width: 1540, height: 1302 });
+  await freeze(page);
+  const data = denseModel();
+  data.stories[0].title += ' unique';
+  await mountView(page, 'warp', data);
+  const visibleLinks = await page.locator('main a').evaluateAll(links =>
+    links.filter(a => a.getBoundingClientRect().bottom <= innerHeight).length);
+  expect(visibleLinks).toBe(80);
+  const leader = page.locator('main a[data-rank="1"]');
+  const before = await leader.boundingBox();
+  await leader.evaluate(link => {
+    const center = link.offsetLeft + link.offsetWidth / 2;
+    const ctx = document.querySelector('main canvas').getContext('2d');
+    const arc = ctx.arc.bind(ctx);
+    const glow = ctx.createRadialGradient.bind(ctx);
+    window.primary = [];
+    window.companion = [];
+    ctx.arc = (x, y, ...args) => {
+      companion.push([x, y]);
+      arc(x, y, ...args);
+    };
+    ctx.createRadialGradient = (x, y, r, u, v, radius) => {
+      if (Math.abs(x - center) < 1 && Math.abs(y - link.offsetTop) < 20) primary.push([x, y]);
+      return glow(x, y, r, u, v, radius);
+    };
+    instance.highlight(['unique']);
+  });
+  await page.clock.fastForward(128);
+  await page.clock.fastForward(896);
+  const { primary, companion } = await page.evaluate(() => ({ primary, companion }));
+  expect(primary).toHaveLength(2);
+  expect(primary[0]).toEqual(primary[1]);
+  expect(companion).toHaveLength(2);
+  expect(companion[0]).not.toEqual(companion[1]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('main')).toHaveAttribute('data-motion', 'still');
+  const still = await sky(page);
+  await page.clock.fastForward(2000);
+  expect(await sky(page)).toBe(still);
+  await page.evaluate(() => instance.highlight([]));
+  expect(await sky(page) === still).toBe(false);
+  await leader.focus();
+  await page.evaluate(() => {
+    instance.update({ ...model, stories: [...model.stories].reverse(),
+      arrivals: new Set(model.stories.map(story => story.url)) });
+    companion.length = 0;
+    instance.highlight(['e', 'a', 'i', 'o', 'u']);
+  });
+  expect(await page.evaluate(() => companion.length)).toBe(80);
+  expect(await leader.boundingBox()).toEqual(before);
 });

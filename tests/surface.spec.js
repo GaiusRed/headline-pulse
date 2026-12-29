@@ -63,3 +63,54 @@ test('retained links move once when new arrivals change the ranking', async ({ p
   });
   expect(moves).toEqual([400]);
 });
+
+test('held links use the latest terms when a title changes at the same URL', async ({ page }) => {
+  const data = denseModel();
+  const story = data.stories[30];
+  story.title = '<img> before';
+  data.arrivals = [story.url];
+  data.highlights = ['before'];
+  await mountView(page, 'surface', data);
+  const link = page.locator('main a').nth(30);
+  expect(await link.locator('mark').allTextContents()).toEqual(['before']);
+  await link.focus();
+  await page.evaluate(() => {
+    window.held = document.activeElement;
+    const stories = structuredClone(model.stories);
+    stories[30].title = 'After';
+    instance.update({ ...model, arrivals: new Set(), stories });
+    instance.highlight(['<img>', 'after']);
+  });
+  await expect(link).toBeFocused();
+  await expect(link).toContainClass('arrival');
+  await expect(link.locator('mark')).toHaveText('<img>');
+  await expect(link.locator('img')).toHaveCount(0);
+  await expect(link.locator('.publisher')).toHaveText('example.org');
+  await expect(link).toHaveAccessibleDescription(/example.org via Hacker News.*highlight/i);
+  await page.evaluate(() => held.blur());
+  await expect(link.locator('mark')).toHaveText('After');
+  await expect(link).toHaveAccessibleName('After');
+  await page.evaluate(() => instance.highlight([]));
+  await expect(page.locator('main mark, main [data-highlighted]')).toHaveCount(0);
+  await expect(link).toHaveAccessibleDescription('example.org via Hacker News');
+  expect(await link.evaluate(a => a === held)).toBe(true);
+});
+
+test('usable layout height excludes the toolbar and bottom safe area', async ({ page }) => {
+  await mountView(page, 'surface');
+  const dimensions = await page.evaluate(async () => {
+    instance.destroy();
+    const { mountSurface } = await import('/visualizations/surface.js');
+    document.body.style.padding = '0 11px 20px';
+    const sizes = [];
+    const surface = mountSurface(document.querySelector('main'), ({ density }, width, height) => {
+      sizes.push([density, width, height]);
+      return { boxes: [], height };
+    });
+    for (const density of ['auto', 'comfortable', 'dense']) surface.update({ ...model, stories: [], density });
+    surface.destroy();
+    return sizes;
+  });
+  const { width, height } = page.viewportSize();
+  expect(dimensions).toEqual(['auto', 'comfortable', 'dense'].map(mode => [mode, width - 22, height - 80]));
+});

@@ -6,6 +6,29 @@ function stories(prefix, count, feedUrl = 'a') {
   return Array.from({ length: count }, (_, i) => ({ url: prefix + i, feedUrl }));
 }
 
+test('minute bins preserve feed ownership and rank gaps', () => {
+  const activity = createActivity();
+  activity.observe([], feeds, 0);
+  activity.observe([{ url: 'shared', feedUrl: 'a', rank: 8 },
+    { url: 'gone', feedUrl: 'a', rank: 1 }], feeds, 1000);
+  activity.observe([{ url: 'shared', feedUrl: 'b', rank: 4 },
+    { url: 'brief', feedUrl: 'b', rank: 1 }], feeds, 2000);
+  activity.observe([], feeds, 60000);
+  activity.observe([{ url: 'shared', feedUrl: 'b', rank: 3 }], feeds, 120000);
+  const { ranks, feeds: counts } = activity.history();
+  const series = ranks.get('shared');
+  expect(series).toHaveLength(60);
+  expect(series.slice(-3)).toEqual([4, null, 3]);
+  expect(ranks.has('gone')).toBe(false);
+  expect(counts.get('a')).toEqual([...Array(57).fill(null), 2, 0, 0]);
+  expect(counts.get('b')).toEqual([...Array(57).fill(null), 1, 0, 0]);
+  const totals = counts.get('a').map((n, i) => n == null ? null : n + counts.get('b')[i]);
+  expect(totals).toEqual(activity.snapshot(120000).bins);
+  activity.snapshot(3600000);
+  expect(activity.history().ranks.has('brief')).toBe(false);
+  expect(activity.history().ranks.get('shared')[1]).toBe(3);
+});
+
 test('recovery is silent and observed URLs cannot move or repeat into the count', () => {
   const activity = createActivity();
   const initial = stories('base', 2);
@@ -54,6 +77,7 @@ test('gaps reset rolling activity and leave holes in the last hour', () => {
   const { bins, minute, state } = activity.snapshot(180000);
   expect(bins).toHaveLength(60);
   expect(bins.slice(-5)).toEqual([null, 0, 5, null, 0]);
+  expect(activity.history().feeds.get('a')).toEqual(bins);
   expect({ minute, state }).toEqual({ minute: 0, state: 'Normal' });
   expect(activity.snapshot(3720000).bins).toEqual(Array(60).fill(0));
 });

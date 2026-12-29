@@ -3,7 +3,7 @@ import { partition, setupPrints } from './paper.js';
 import { noise, path, tint } from './art.js';
 
 function paper(lead, rest, width, height) {
-  const w = width < 850 ? width : Math.min(width * .4, 700);
+  const w = width < 850 ? width : Math.min(width * .46, height * .68, 700);
   const h = Math.min(height * .28, w * .38, 200);
   const x = (width - w) / 2;
   const y = (height - h) / 2;
@@ -45,21 +45,23 @@ function layout(model, width, height) {
   if (model.touch) {
     ({ slots, height } = column(lead, rest, width, height, model.measure));
   } else {
-    height = Math.max(height, 360, Math.ceil(model.stories.length * 22000 / width));
+    const area = model.density === 'comfortable' ? 30000 : model.density === 'dense' ? 16500 : 22000;
+    height = Math.max(height, 360, Math.ceil(model.stories.length * area / width));
     slots = paper(lead, rest, width, height);
   }
   const grain = Array.from({ length: 32 }, (_, i) =>
     'M' + noise(i) * 18 + ' ' + noise(i + 32) * 18 + 'h1').join('');
   let art = '<defs><pattern id="pulp" width="18" height="18" patternUnits="userSpaceOnUse">' +
     path(grain, '#fff6d9', .75) + '</pattern></defs>';
+  const gap = model.density === 'dense' ? 1 : 2;
   const boxes = slots.map(({ s, x, y, width: w, height: h, size }) => {
     const q = s.power;
     const fill = q < .63 ? tint('#fffaf0', '#ffc543', q / .63) : tint('#ffc543', '#86180e', (q - .63) / .37);
-    const face = 'M' + [x + 2, y + 2] + 'h' + (w - 4) + 'v' + (h - 4) + 'h-' + (w - 4) + 'Z';
+    const face = 'M' + [x + gap, y + gap] + 'h' + (w - 2 * gap) + 'v' + (h - 2 * gap) + 'H' + (x + gap) + 'Z';
     art += path(face, '#48362742', .8, fill);
-    art += '<path d="' + face + '" fill="url(#pulp)" opacity=".28"' +
+    art += '<path d="' + face + '" fill="url(#pulp)" opacity="' + (.18 + noise(s.rank) * .22) + '"' +
       (q > .852 ? ' style="filter:invert(1)"' : '') + '/>';
-    art += path('M' + [x + 8, y + h - 4] + 'h' + ((w - 14) * q), '#aa294979', 3);
+    art += path('M' + [x + 6 + noise(s.rank) * 3, y + h - 4] + 'h' + ((w - 14) * q), '#aa294979', 3);
     art += path('M' + [x + 7, y + h - 5] + 'h' + ((w - 14) * q), q > .76 ? '#ffdf76' : '#bd3214', 3);
     const cap = s === lead && /^\p{Script=Latin}/u.test(s.title);
     const fit = Math.sqrt((w - 14) * (h - 27) / (.95 * s.title.length));
@@ -86,13 +88,20 @@ function layout(model, width, height) {
       ctx.fillRect(b.x + progress * b.width, b.y + b.height - 1, Math.min(frame.event ? b.width / 2 : 16, (1 - progress) * b.width), 2);
     }
     const progress = frame.elapsed * (frame.motion === 'subtle' ? 3 : 1);
-    if (progress >= 1) return;
+    if (!arrivals.length || progress >= 1) return;
+    const roller = frame.top + (frame.bottom - frame.top) * progress;
+    ctx.fillStyle = '#a62a19';
+    for (const edge of [4, width - 4]) {
+      ctx.fillRect(edge - 4, roller - 1, 8, 2);
+      ctx.fillRect(edge - 1, roller - 7, 2, 14);
+    }
     for (const b of arrivals) {
+      if (b.y > roller || b.y + b.height < frame.top) continue;
       ctx.fillStyle = b.ink === '#fff' ? '#390e0a' : '#fff6d9';
       ctx.globalAlpha = .28 * (1 - progress);
-      ctx.fillRect(b.x, b.y, b.width, b.height * progress);
+      ctx.fillRect(b.x, b.y, b.width, Math.min(b.height, roller - b.y));
       ctx.globalAlpha *= 2;
-      ctx.fillRect(b.x, b.y + (b.height - 7) * progress, b.width, 7);
+      if (roller < b.y + b.height) ctx.fillRect(b.x, roller, b.width, 7);
     }
   }
   return { height, boxes, art, setup, draw, events: ['gild'] };

@@ -16,6 +16,7 @@ for (const reduced of [false, true]) {
   test('all directed switches preserve links and focus, reduced=' + reduced, { tag: '@phone' }, async ({ page, hasTouch }) => {
     test.setTimeout(120000);
     await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
+    await page.addInitScript(() => localStorage.setItem('headline-pulse', JSON.stringify({ highlights: ['rail'] })));
     const { reads } = await start(page);
     if (hasTouch) await page.locator('main a').nth(22).evaluate(a => a.scrollIntoView());
     const pairs = views.flatMap(from => views.filter(to => from !== to).map(to => [from, to]));
@@ -23,6 +24,9 @@ for (const reduced of [false, true]) {
     const picker = page.locator('#view');
     expect(await picker.locator('option').evaluateAll(options => options.map(o => o.value))).toEqual(views);
     const urls = () => page.locator('a[href]').evaluateAll(links => links.map(a => a.href).sort());
+    const highlighted = () => page.locator('main a[data-highlighted]').evaluateAll(links => links.map(a => a.href).sort());
+    const matches = await highlighted();
+    expect(matches.length).toBeGreaterThan(0);
     const expected = await urls();
     expect(new Set(expected).size).toBe(80);
     // Web Animations run on the compositor clock even when page.clock is frozen.
@@ -48,6 +52,7 @@ for (const reduced of [false, true]) {
       await expect(picker).toBeFocused();
       if (hasTouch) expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
       expect(await urls()).toEqual(expected);
+      expect(await highlighted()).toEqual(matches);
     }
     for (const [from, to] of pairs) {
       if (await picker.inputValue() !== from) await choose(from);

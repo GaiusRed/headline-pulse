@@ -1,6 +1,8 @@
 import { test, expect, cdn, dense } from './fixtures.js';
 
-import './density.js';
+import { checkLayouts } from './density.js';
+
+test('all 23 layouts preserve usable titles and sources in monitor and phone viewports', checkLayouts);
 
 test('empty, short and additional feeds remain in configured order', async ({ page, context }) => {
   await context.route('https://example.org/**', route => route.fulfill({ body: 'Article' }));
@@ -194,7 +196,7 @@ test('a long headline stays readable at the top edge on focus', async ({ page })
   await page.goto('/#pulse');
   const link = page.getByRole('link', { name: feeds[0][0].title });
   await link.focus();
-  const title = link.locator('.title');
+  const title = page.locator('.reading-panel > div');
   await expect(title).toHaveText(feeds[0][0].title);
   expect((await title.boundingBox()).y).toBeGreaterThanOrEqual(60);
   expect(await title.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
@@ -209,4 +211,41 @@ test('paused Cutout keeps the remaining stories when the leader feed is removed'
   await page.getByRole('button', { name: /Remove The Straits Times/ }).click();
   await expect(page.locator('main a')).toHaveCount(70);
   await expect(page.locator('main a[data-rank="1"]')).toHaveCount(1);
+});
+
+test('sidebar resize settles at the same anchor and preserves controls', async ({ page }) => {
+  await dense(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1032, height: 650 });
+  await page.goto('/#pulse');
+  const link = page.locator('main.pulse a').nth(6);
+  await link.evaluate(a => new Promise(resolve => {
+    window.addEventListener('scroll', () => resolve(), { once: true });
+    scrollBy(0, a.getBoundingClientRect().top - 60);
+  }));
+  for (const width of [1120, 1032, 1439, 1441, 1032]) {
+    await page.setViewportSize({ width, height: 650 });
+    const picker = await page.locator('#views').isVisible() ? '#views button' : '#view';
+    for (const control of await page.locator(picker + ', #sort, #settings, #pause').all()) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+    }
+    await expect.poll(async () => Math.abs((await link.boundingBox()).y - 60)).toBeLessThan(2);
+  }
+});
+
+test('density stays inside the available width when a scrollbar returns', async ({ page }) => {
+  await dense(page);
+  await page.setViewportSize({ width: 1032, height: 872 });
+  await page.goto('/#cutout');
+  await expect(page.locator('main.cutout a')).toHaveCount(80);
+  await page.click('#pause');
+  await page.click('#settings');
+  await page.selectOption('#density', 'comfortable');
+  // Simulate the non-overlay scrollbar in headless browsers.
+  await page.addStyleTag({ content: 'html:not(:has(dialog[open])) body { padding-right: 17px; }' });
+  await page.click('#close');
+  await expect.poll(() => page.locator('main').evaluate(main => {
+    const edge = main.getBoundingClientRect().right;
+    return [...main.querySelectorAll('a')].every(a => a.getBoundingClientRect().right <= edge);
+  })).toBe(true);
 });

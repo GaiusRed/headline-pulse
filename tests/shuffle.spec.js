@@ -223,6 +223,7 @@ test('ten rounds release timers, frames, artwork and object URLs', async ({ page
       canvases: document.querySelectorAll('canvas').length, nodes: document.querySelectorAll('*').length,
     });
   });
+  await page.addInitScript(() => localStorage.setItem('headline-pulse', JSON.stringify({ highlights: ['rail'] })));
   await start(page);
   let baseline;
   for (let i = 0; i < 80; i++) {

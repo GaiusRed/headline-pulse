@@ -3,19 +3,21 @@ import { mountSurface } from './surface.js';
 
 const tau = 2 * Math.PI;
 
-function spiral({ stories, sort }, w, viewport) {
-  const h = Math.max(viewport, 24000 * stories.length / w);
+function spiral({ stories, sort, density }, w, viewport) {
+  const area = density === 'comfortable' ? 31500 : density === 'dense' ? 17500 : 21000;
+  const h = Math.max(viewport, area * stories.length / w);
+  const rx = w / 2 - 70, ry = Math.max(0, h / 2 - 33);
   const seeds = stories.map((_, i) => {
     const turn = (i * .618033989 % 1) * 4;
     const edge = Math.floor(turn), u = 2 * (turn - edge) - 1;
     const [a, b] = [[u, -1], [1, u], [-u, 1], [-1, -u]][edge];
-    const r = .5 * Math.sqrt((i + .2) / stories.length);
-    return [w * (.5 + a * r), h * (.5 + b * r)];
+    const r = Math.sqrt((i + .2) / stories.length);
+    return [w / 2 + a * r * rx, h / 2 + b * r * ry];
   });
   // Relax dense pockets without losing the spiral.
-  let slots = cells(seeds, w, h, 1.5);
-  for (let i = 0; i < 3; i++) slots = cells(slots.map(p => [p.x, p.y]), w, h, 1.5);
-  const scale = Math.max(1, ...slots.map(p => 44.1 / p.height));
+  let slots = cells(seeds, w, h, 1.15);
+  for (let i = 0; i < 3; i++) slots = cells(slots.map(p => [p.x, p.y]), w, h, 1.15);
+  const scale = Math.max(1, ...slots.map(p => 54 / p.height));
   if (sort === 'categorized' && slots.length) cluster([...slots], stories);
   else {
     if (sort === 'weights') slots.sort((a, b) => b.width * b.height - a.width * a.height);
@@ -46,7 +48,7 @@ function glow(ctx, x, y, radius, color) {
   ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
 }
 
-function encounter(ctx, event, time, w, h) {
+function encounter(ctx, event, time, w, h, system, [warm, cool]) {
   const progress = time / 6;
   ctx.save();
   ctx.globalAlpha = Math.sin(progress * Math.PI) * .85;
@@ -56,21 +58,68 @@ function encounter(ctx, event, time, w, h) {
   if (event === 'planet') {
     const shade = ctx.createRadialGradient(-r * .6, -r * .6, 0, 0, 0, r);
     shade.addColorStop(0, '#ffeb99');
-    shade.addColorStop(.6, '#ca539e');
+    shade.addColorStop(.6, warm);
     shade.addColorStop(1, '#301555');
     ctx.fillStyle = shade;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, tau);
     ctx.fill();
-    ctx.strokeStyle = '#ffd3acbb';
+    ctx.rotate(system * .45);
+    ctx.strokeStyle = cool + 'bb';
     ctx.lineWidth = r * .13;
     ctx.beginPath();
     ctx.ellipse(0, 0, r * 1.9, r * .28, 0, -.98, Math.PI + .98);
     ctx.stroke();
   } else if (event === 'nebula') {
     for (let i = 0; i < 26; i++) {
-      glow(ctx, w * (noise(i) - .5), r * (noise(i + 50) - .5), r * 1.6, i % 2 ? '#e33cba90' : '#58d7ff87');
+      glow(ctx, w * (noise(i + system) - .5), r * (noise(i + 50) - .5), r * 1.6, (i % 2 ? warm : cool) + '90');
     }
+  } else if (event === 'station') {
+    ctx.rotate(time * .25);
+    glow(ctx, 0, 0, r * 1.6, cool);
+    for (let i = 0; i < 6; i++) {
+      ctx.rotate(tau / 6);
+      ctx.fillStyle = '#263057';
+      ctx.fillRect(-r * .05, 0, r * .1, r);
+      ctx.fillStyle = '#fff4ad';
+      ctx.fillRect(-r * .1, r * .87, r * .2, r * .15);
+    }
+    for (const radius of [1, .86, .23]) {
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * r, 0, tau);
+      ctx.strokeStyle = '#adccff';
+      ctx.lineWidth = r * .07;
+      ctx.stroke();
+    }
+  } else if (event === 'derelict') {
+    ctx.rotate(-time * .24);
+    ctx.fillStyle = '#362946';
+    ctx.strokeStyle = '#eebb94';
+    ctx.lineWidth = 2;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(0, -r);
+      ctx.lineTo(r * side, r * .68);
+      ctx.lineTo(.33 * r * side, r * .41);
+      ctx.lineTo(.12 * r * side, r * .83);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.translate(r * .14, r * .08);
+      ctx.rotate(.17);
+    }
+    for (let i = 0; i < 24; i++) {
+      ctx.fillStyle = i % 3 ? '#eebb94' : '#706687';
+      ctx.fillRect(r * (noise(i) - .5), r * (.7 + noise(i + 1)), 6, 4);
+    }
+  } else if (event === 'monolith') {
+    glow(ctx, 0, 0, 2 * r, warm);
+    ctx.fillStyle = '#040516';
+    ctx.strokeStyle = cool;
+    ctx.lineWidth = 3;
+    ctx.fillRect(-r * .4, -r, .8 * r, 2 * r);
+    ctx.strokeRect(-r * .4, -r, .8 * r, 2 * r);
+    glow(ctx, 0, -r, .36 * r, '#fff');
   } else if (event === 'asteroids') {
     for (let i = 0; i < 50; i++) {
       const x = (noise(i) - .5) * w, y = (noise(i + 30) - .5) * h;
@@ -100,7 +149,7 @@ function encounter(ctx, event, time, w, h) {
   ctx.restore();
 }
 
-function layout(model, w, viewport) {
+function layout(flight, model, w, viewport) {
   const boxes = [];
   const stars = [];
   let height = 0;
@@ -113,19 +162,20 @@ function layout(model, w, viewport) {
       p.y = height;
     }
     height = Math.max(height, p.y + p.height);
-    const gap = Math.min(model.touch ? 20 : 10, p.height - 44);
+    const gap = Math.min(model.touch ? 20 : model.density === 'dense' ? 10 : 16, p.height - 44);
     const twoLines = (p.height - gap - 16) / 2.3;
     const size = model.touch || twoLines < 14 ? box.size : Math.min(box.size, twoLines);
     boxes.push({ ...box, size, x: p.x, y: p.y + gap, height: p.height - gap });
     const q = p.story.power;
-    stars.push({ x: p.x + p.width / 2, y: p.y + gap / 2, q,
+    stars.push({ story: p.story, x: p.x + p.width / 2, y: p.y + gap / 2, q,
       color: tint('#858bd8', '#ffdd78', q), arrival: model.arrivals.has(box.url) });
   }
   const particles = Array.from({ length: 780 }, (_, i) => ({
     phase: noise(i + 49), angle: noise(i) * tau, depth: i % 3,
     color: ['#a8baff', '#49e7ff', '#f486ff', '#fff'][i % 4],
   }));
-  function draw(ctx, t, { motion, quality, elapsed, top, bottom, event, eventTime }) {
+  const systems = [['#ca539e', '#58d7ff'], ['#fa754f', '#70ffd1'], ['#7284ff', '#ffd987']];
+  function draw(ctx, t, { motion, quality, elapsed, top, bottom, event, eventTime, accent }) {
     const h = bottom - top;
     const visible = stars.filter(s => s.y > top - 50 && s.y < bottom + 50);
     const lenses = visible.filter(s => s.q > .82);
@@ -135,21 +185,43 @@ function layout(model, w, viewport) {
     const boost = Math.max(0, Math.min(1, (phase - 10) / 4, (24 - phase) / 4));
     const travel = time + 2 * (10 * Math.floor(time / 24) + (phase < 14 ? 2 * boost ** 2 :
       phase < 20 ? phase - 12 : 10 - 2 * boost ** 2));
-    const cx = w * (.5 + .112 * Math.sin(time * .51));
-    const cy = top + h * (.5 + .12 * Math.cos(time * .71));
+    const tunnel = event === 'wormhole' ? Math.sin(eventTime * Math.PI / 6) : 0;
+    const emerging = event === 'wormhole' && eventTime >= 3;
+    if (emerging && !flight.crossing) flight.system = (flight.system + 1) % systems.length;
+    flight.crossing = emerging;
+    const { system } = flight;
+    const [warm, cool] = systems[system];
+    const cx = w * (.5 + .112 * Math.sin(time * .51) * (1 - tunnel));
+    const cy = top + h * (.5 + .12 * Math.cos(time * .71) * (1 - tunnel));
     ctx.save();
     ctx.translate(0, top);
-    if (event) encounter(ctx, event, eventTime, w, h);
+    if (event && event !== 'wormhole') encounter(ctx, event, eventTime, w, h, system, systems[system]);
     ctx.restore();
     ctx.globalCompositeOperation = 'lighter';
-    glow(ctx, cx, cy, h * .44, '#652dc997');
-    glow(ctx, cx, cy, h * .095, '#7beeff');
+    const light = tunnel ? tint(cool, '#e0faff', tunnel) : cool;
+    ctx.globalAlpha = .5;
+    glow(ctx, cx, cy, h * .44, tunnel ? tint(warm, '#492d9f', tunnel) : warm);
+    ctx.globalAlpha = 1;
+    glow(ctx, cx, cy, h * .095, light);
+    if (tunnel) {
+      ctx.strokeStyle = light;
+      ctx.lineWidth = 4 * tunnel;
+      for (let i = 0; i < 24; i++) {
+        const d = ((i / 24 + time * .36) % 1) ** 2;
+        ctx.globalAlpha = tunnel * (1 - d);
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, d * w, d * h, 0, 0, tau);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
     for (let i = 0; i < 13; i++) {
       const r = ((i / 13 + travel * .14) % 1) ** 2;
       ctx.strokeStyle = 'rgba(112,132,255,' + (.68 * (1 - r)) + ')';
       ctx.lineWidth = 1 + 2 * r;
       ctx.beginPath();
-      ctx.ellipse(cx + Math.sin(time + r * 5) * w * .14 * r, cy, r * w * .86, r * h * .78, time * .3 + r * .86, 0, tau);
+      const offset = Math.sin(time + r * 5) * w * .14 * r * (1 - tunnel);
+      ctx.ellipse(cx + offset, cy, r * w * .86, r * h * .78, time * .3 + r * .86, 0, tau);
       ctx.stroke();
     }
     const count = (motion === 'cinematic' ? 780 : 520) * Math.max(.25, quality);
@@ -167,7 +239,7 @@ function layout(model, w, viewport) {
         x += a * bend;
         y += b * bend;
       }
-      ctx.strokeStyle = star.color;
+      ctx.strokeStyle = star.depth ? star.color : light;
       ctx.globalAlpha = .3 + .68 * z;
       ctx.lineWidth = .6 + star.depth * r;
       ctx.beginPath();
@@ -177,6 +249,27 @@ function layout(model, w, viewport) {
     }
     ctx.globalAlpha = 1;
     for (const s of visible) {
+      if (model.matches.has(s.story.url)) {
+        const active = accent === 1 + (s.story.rank - 1) % 8;
+        const angle = -.45 + (active ? t % 2 * Math.PI : 0);
+        const radius = 15 + 9 * s.q;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.strokeStyle = '#ffdb72bb';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(s.x, s.y, radius, 5, 0, 0, tau);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffe697';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(s.x, s.y, radius, 5, 0, angle - .7, angle);
+        ctx.stroke();
+        ctx.fillStyle = '#ffcc34';
+        ctx.beginPath();
+        ctx.arc(s.x + radius * Math.cos(angle), s.y + 5 * Math.sin(angle), 2 + s.q, 0, tau);
+        ctx.fill();
+        ctx.globalCompositeOperation = 'lighter';
+      }
       const flare = s.arrival && motion !== 'still' && elapsed < 1.4 ? Math.sin(elapsed * Math.PI / 1.4) : 0;
       const r = 2 + 7 * s.q + 12 * flare;
       glow(ctx, s.x, s.y, r * 3, s.color);
@@ -189,10 +282,12 @@ function layout(model, w, viewport) {
       ctx.fill();
     }
   }
-  return { height: Math.max(viewport, height), boxes, draw, events: ['planet', 'nebula', 'asteroids', 'galaxy'] };
+  return { height: Math.max(viewport, height), boxes, draw,
+    events: ['planet', 'nebula', 'asteroids', 'galaxy', 'station', 'derelict', 'monolith', 'wormhole'] };
 }
 
 export function mount(container) {
   container.className = 'warp';
-  return mountSurface(container, layout);
+  const flight = { system: 0, crossing: false };
+  return mountSurface(container, (...args) => layout(flight, ...args));
 }

@@ -114,3 +114,70 @@ test('Still discards departures without replaying them when motion resumes', asy
   });
   expect(counts).toEqual([1, 0, 0]);
 });
+
+test('rank history breaks across missing minutes and follows the URL in Random', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const data = denseModel();
+  data.stories.length = 2;
+  await mountView(page, 'pulse', data);
+  await page.evaluate(() => {
+    const samples = [...Array(56).fill(null), 80, 1, null, 20];
+    model.history = { feeds: new Map(), ranks: new Map([[model.stories[0].url, samples]]) };
+    instance.update(model);
+  });
+  const paths = page.locator('.spark');
+  const d = await paths.evaluateAll(nodes => nodes.map(path => path.getAttribute('d')));
+  expect(d[0]).toMatch(/^M[\d.]+ [\d.]+L[\d.]+ [\d.]+M[\d.]+ [\d.]+l0 0$/);
+  const [, low, , high] = d[0].match(/[\d.]+/g).map(Number);
+  expect(low).toBeGreaterThan(high);
+  await page.evaluate(() => instance.update({ ...model, sort: 'random', stories: model.stories.slice().reverse() }));
+  await expect(paths.nth(1)).toHaveAttribute('d', d[0]);
+});
+
+test('the graph stacks arrivals in feed colors and names their totals', async ({ page }) => {
+  const data = denseModel();
+  const [a, b, hn] = [data.stories[0], data.stories[10], data.stories[30]];
+  const observedBins = [12, 1];
+  data.activity.bins = [...Array(58).fill(null), ...observedBins];
+  await mountView(page, 'pulse', data);
+  await page.evaluate(([a, b, hn]) => {
+    const samples = (...n) => [...Array(58).fill(null), ...n];
+    model.history = { feeds: new Map([[a, samples(2, 1)], [b, samples(10, 0)], [hn, samples(0, 0)]]), ranks: new Map() };
+    instance.update(model);
+  }, [a.feedUrl, b.feedUrl, hn.feedUrl]);
+  const graph = page.getByRole('img');
+  const bars = await graph.locator('rect').evaluateAll(nodes => nodes.map(r =>
+    ({ color: r.getAttribute('fill'), x: r.x.baseVal.value, height: r.height.baseVal.value })));
+  expect(bars.map(r => r.color)).toEqual([a.color, b.color, a.color]);
+  const feedTotals = [...new Set(bars.map(r => r.x))].map(x =>
+    Math.round(bars.filter(r => r.x === x).reduce((sum, r) => sum + r.height, 0) - 2));
+  expect(feedTotals).toEqual(observedBins);
+  await expect(graph).toHaveAccessibleName(/The Straits Times World 3.*The New York Times U\.S\. 10, Hacker News 0/);
+  // The second feed inherits the first feed's palette slot after removal.
+  await page.evaluate(() => instance.update({ ...model, stories: [
+    { ...model.stories[10], feedIndex: 0, color: model.stories[0].color },
+  ] }));
+  const fills = await graph.locator('rect').evaluateAll(nodes => nodes.map(n => n.getAttribute('fill')));
+  expect(fills[1]).toBe(a.color);
+  expect(fills[0]).not.toBe(a.color);
+  expect(fills[0]).toBeTruthy();
+});
+
+test('Auto fits four columns on the second monitor and shows static amber cues on edits', async ({ page }) => {
+  await page.setViewportSize({ width: 1540, height: 1302 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mountView(page, 'pulse');
+  const bounds = () => page.locator('main a').evaluateAll(links => links.map(a => a.getBoundingClientRect().toJSON()));
+  const before = await bounds();
+  expect(new Set(before.map(r => r.left)).size).toBe(4);
+  expect(before.every(r => r.bottom <= 1302 && r.height >= 44)).toBe(true);
+  const amber = () => page.locator('main canvas').evaluate(c => {
+    const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    return pixels.some((v, i) => i % 4 === 0 && v > 240 && pixels[i + 2] < 160 && pixels[i + 3] > 200);
+  });
+  await page.evaluate(() => instance.highlight(['e']));
+  expect(await amber()).toBe(true);
+  expect(await bounds()).toEqual(before);
+  await page.evaluate(() => instance.highlight([]));
+  expect(await amber()).toBe(false);
+});

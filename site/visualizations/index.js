@@ -113,3 +113,23 @@ export function article(story, link = document.createElement('a')) {
   }
   return link;
 }
+
+export function renderTitle(element, title, ranges = []) {
+  let offset = 0;
+  element.replaceChildren();
+  for (const [start, end] of ranges) {
+    const mark = document.createElement('mark');
+    mark.textContent = title.slice(start, end);
+    element.append(title.slice(offset, start), mark);
+    offset = end;
+  }
+  element.append(title.slice(offset));
+}
+
+export function applyHighlight(link, story, ranges = []) {
+  const matched = ranges.length > 0;
+  if (!matched && !link.hasAttribute('data-highlighted')) return;
+  link.toggleAttribute('data-highlighted', matched);
+  link.ariaDescription = matched ? story.publisher + ' · Highlighted' : story.publisher;
+  renderTitle(link.querySelector('.title'), story.title, ranges);
+}

@@ -1,5 +1,7 @@
-import './density.js';
+import { checkLayouts } from './density.js';
 import { test, expect, dense } from './fixtures.js';
+
+test('all 23 layouts preserve usable titles and sources in monitor and phone viewports', checkLayouts);
 
 async function start(page) {
   const data = await dense(page);
@@ -17,6 +19,19 @@ async function midway(page) {
   await expect.poll(async () => Math.abs((await link.boundingBox()).y - 55)).toBeLessThan(2);
   return link;
 }
+
+test('long highlights wrap within Settings', async ({ page }) => {
+  await start(page);
+  await page.locator('#settings').tap();
+  const term = 'x'.repeat(150);
+  await page.getByLabel('Highlights').fill(term);
+  await page.getByRole('button', { name: 'Add', exact: true }).tap();
+  const remove = page.getByRole('button', { name: `Remove ${term} highlight` });
+  await expect(remove).toBeVisible();
+  expect(await page.locator('dialog').evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true);
+  await remove.tap();
+  await expect(remove).toHaveCount(0);
+});
 
 test('Settings scrolls independently and returns to the same story', async ({ page }) => {
   await start(page);
@@ -162,6 +177,7 @@ test('tapping the title or publisher opens one article', async ({ page, context 
 });
 
 test('rotation during a handoff keeps the visible story and picker focus', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('headline-pulse', JSON.stringify({ interval: 60000 })));
   const { reads } = await start(page);
   const link = await midway(page);
   const href = await link.getAttribute('href');
